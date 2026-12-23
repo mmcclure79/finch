@@ -12,6 +12,35 @@ import venv
 ROOT = Path(__file__).resolve().parent
 WIN = sys.platform == 'win32'
 MAC = sys.platform == 'darwin'
+RUNTIME = ('6.12.1', '6.140.1', '158.0.8127.89')
+
+
+def check_runtime(python):
+    probe = ('from PyQt6.QtCore import qVersion; '
+             'from PyQt6.QtWebEngineCore import qWebEngineVersion, '
+             'qWebEngineChromiumSecurityPatchVersion; '
+             'print(qVersion(), qWebEngineVersion(), qWebEngineChromiumSecurityPatchVersion())')
+    actual = tuple(subprocess.check_output([python, '-c', probe], text=True).split())
+    if actual != RUNTIME:
+        raise SystemExit(f'Unexpected Qt, WebEngine or Chromium patch level: {actual}, expected {RUNTIME}')
+    print('Qt, WebEngine and Chromium security patch level:', *actual)
+
+
+def check_features(cache):
+    if not re.search(r'^QT_FEATURE_webengine_proprietary_codecs:\w+=(ON|TRUE|1)$', cache, re.M):
+        raise SystemExit('Qt did not enable proprietary codecs.')
+    if not re.search(r'^QT_FEATURE_webengine_system_ffmpeg:\w+=(OFF|FALSE|0)$', cache, re.M):
+        raise SystemExit('Could not confirm bundled FFmpeg.')
+
+
+def release_config(cache):
+    configs = re.search(r'^CMAKE_CONFIGURATION_TYPES:\w+=(.+)$', cache, re.M)
+    if not configs:
+        return 'Release'
+    for name in ('Release', 'RelWithDebInfo'):
+        if name in configs.group(1).split(';'):
+            return name
+    raise SystemExit('Qt SDK has no release configuration.')
 
 
 def run(*args, cwd=ROOT):
@@ -35,13 +64,15 @@ def compile_engine(sdk, source, work, jobs):
         raise SystemExit('Install CMake and Ninja on this build host.')
     work.mkdir(parents=True, exist_ok=True)
     run(configure, source, '-webengine-proprietary-codecs', '--',
+        f'-DPython3_EXECUTABLE={Path(sys.executable).as_posix()}',
+        '-DQT_SHOW_EXTRA_IDE_SOURCES=OFF',
         '-DCMAKE_BUILD_TYPE=Release', '-DFEATURE_webengine_system_ffmpeg=OFF',
         '-DQT_BUILD_TESTS=OFF', '-DQT_BUILD_EXAMPLES=OFF', cwd=work)
     cache = (work / 'CMakeCache.txt').read_text(errors='replace')
-    if not re.search(r'^QT_FEATURE_webengine_proprietary_codecs:\w+=(ON|TRUE|1)$', cache, re.M):
-        raise SystemExit('Qt did not enable proprietary codecs.')
-    run('cmake', '--build', '.', '--config', 'Release', '--parallel', jobs, cwd=work)
-    run('cmake', '--install', '.', '--prefix', sdk, '--config', 'Release', cwd=work)
+    check_features(cache)
+    config = release_config(cache)
+    run('cmake', '--build', '.', '--config', config, '--parallel', jobs, cwd=work)
+    run('cmake', '--install', '.', '--prefix', sdk, '--config', config, cwd=work)
 
 
 def freeze(sdk, work):
@@ -61,9 +92,7 @@ def freeze(sdk, work):
         run('cmd.exe', '/d', '/c', 'mklink', '/J', package / 'Qt6', sdk)
     else:
         (package / 'Qt6').symlink_to(sdk, target_is_directory=True)
-    run(python, '-c', 'from PyQt6.QtCore import qVersion; '
-        'from PyQt6.QtWebEngineCore import qWebEngineVersion; '
-        'assert (qVersion(), qWebEngineVersion()) == ("6.12.1", "6.140.1")')
+    check_runtime(python)
     subprocess.run([python, ROOT / "portable.py", "--check-playback"], cwd=ROOT, timeout=60, check=True)
     dist = work / 'candidate'
     options = ['--windowed'] if WIN or MAC else []
