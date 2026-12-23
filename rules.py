@@ -35,6 +35,9 @@ class Rules:
         for name in ("easylist.txt", "easyprivacy.txt", "filters.txt"):
             data = ((profile if name == "filters.txt" else folder) / name).read_text(encoding="utf-8-sig")
             if name == "filters.txt":
+                # Older profiles copied a regex matching "ads" anywhere in a URL.
+                data = re.sub(r"(?m)^/ads/\$script,image,subdocument$",
+                              "/ads/*$script,image,subdocument", data)
                 data += "\n" + extra
             filters.add_filter_list(data)
             # This binding lacks a popup request type. Isolate explicit popup

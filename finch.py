@@ -178,7 +178,7 @@ class Browser(QMainWindow):
         passwords.setToolTip("Open Bitwarden in a temporary private window for this tab")
         passwords.clicked.connect(self.vault.request)
         bar.addWidget(passwords)
-        self.badge = QPushButton("0 blocked · v0.7.2")
+        self.badge = QPushButton("0 blocked · v0.7.3")
         self.badge.clicked.connect(self.details)
         bar.addWidget(self.badge)
         self.setStyleSheet("""
@@ -287,7 +287,7 @@ class Browser(QMainWindow):
 
     def record(self, host):
         self.count += 1
-        self.badge.setText(f"{self.count} blocked · v0.7.2")
+        self.badge.setText(f"{self.count} blocked · v0.7.3")
         self.badge.setToolTip("Last blocked domain · " + host)
 
     def details(self):

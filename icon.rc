@@ -1,7 +1,7 @@
 1 ICON "Finch.ico"
 1 VERSIONINFO
-FILEVERSION 0,7,2,0
-PRODUCTVERSION 0,7,2,0
+FILEVERSION 0,7,3,0
+PRODUCTVERSION 0,7,3,0
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -12,8 +12,8 @@ BEGIN
    VALUE "FileDescription", "Finch Browser\0"
    VALUE "ProductName", "Finch\0"
    VALUE "OriginalFilename", "Finch.exe\0"
-   VALUE "FileVersion", "0.7.2\0"
-   VALUE "ProductVersion", "0.7.2\0"
+   VALUE "FileVersion", "0.7.3\0"
+   VALUE "ProductVersion", "0.7.3\0"
   END
  END
  BLOCK "VarFileInfo"
