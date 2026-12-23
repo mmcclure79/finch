@@ -1,0 +1,3 @@
+#!/bin/sh
+cd "$(dirname "$0")/../Resources" || exit 1
+exec "$PWD/python/bin/python3.12" -I -B -c 'import sys,os; sys.path.insert(0,os.getcwd()); import portable' "$@"

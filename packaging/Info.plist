@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeIconFile</key>
+			<string>Feather.icns</string>
+			<key>CFBundleTypeName</key>
+			<string>Finch Feather</string>
+			<key>CFBundleTypeRole</key>
+			<string>None</string>
+			<key>LSHandlerRank</key>
+			<string>None</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.finchbrowser.identity</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleExecutable</key>
+	<string>Finch</string>
+	<key>CFBundleIdentifier</key>
+	<string>org.finchbrowser.desktop</string>
+	<key>CFBundleName</key>
+	<string>Finch</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.7.1</string>
+	<key>CFBundleVersion</key>
+	<string>71</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Finch Feather</string>
+			<key>UTTypeIconFile</key>
+			<string>Feather.icns</string>
+			<key>UTTypeIdentifier</key>
+			<string>org.finchbrowser.identity</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>finch</string>
+				</array>
+				<key>public.mime-type</key>
+				<string>application/x-finch-identity</string>
+			</dict>
+		</dict>
+	</array>
+</dict>
+</plist>
