@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
+<title>Finch</title>
+<rect width="128" height="128" rx="32" fill="#113638"/>
+<path fill="#58cfac" d="M52 85 12 109 29 108 24 116 68 94Z"/>
+<path fill="#ff9256" d="M95 35 118 44 97 53Z"/>
+<path fill="#ffce55" d="M30 91C54 70 47 22 80 22Q99 22 104 42C94 49 105 77 85 93Q63 112 30 91Z"/>
+<path fill="#fff1ce" d="M48 97C78 92 73 57 100 54 101 90 81 109 48 97Z"/>
+<path fill="#113638" d="M62 29Q88 9 104 42C87 31 79 44 62 29Z"/>
+<circle cx="87" cy="45" r="5.4" fill="#113638"/>
+<path fill="#147969" d="M14 96C39 78 42 46 77 57Q70 97 14 96Z"/>
+<path fill="#88f1c6" d="M14 96C39 78 42 46 77 57Q55 83 14 96Z"/>
+<path fill="#e1ffdc" d="M34 92Q52 85 66 72L61 82Q52 89 34 92Z"/>
+</svg>

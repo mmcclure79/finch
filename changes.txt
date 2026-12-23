@@ -1,0 +1,16 @@
+Finch 0.7.1 · Toolbar bookmarks and keyboard shortcut.
+Passwords opens the US Bitwarden web vault on explicit request for an HTTPS top-level password field. This is experimental, with no extension or autofill. Private session ends on any clipboard change, navigation, tab switch, dismissal or after 3 minutes. Clear the clipboard and clipboard history after pasting. SSO redirects outside the vault are blocked.
+Closing the last tab returns to the Finch start page. Close the window to exit.
+Extract into a fresh folder. Copy allow.txt and append only your personal domain entries to domains.txt.
+Finch checks subresources using Brave adblock-rust through python-adblock 0.6.0.
+Network exceptions in allow.txt take precedence. Top-level navigation uses domain rules.
+Edit filters.txt for ABP-style filters. Click the counter to reload lists and refresh tabs.
+CSS hiding runs after main page load. Popup rules use a separate engine with limited modifiers.
+No scriptlet injection, resource replacements or automatic updates. Some ads may remain.
+
+EasyList and EasyPrivacy by the EasyList authors, bundled under CC BY-SA 3.0
+https://creativecommons.org/licenses/by-sa/3.0/
+https://easylist.to/easylist/easylist.txt
+https://easylist.to/easylist/easyprivacy.txt
+https://github.com/ArniDagur/python-adblock (MIT or Apache 2.0)
+https://github.com/brave/adblock-rust (MPL 2.0)

@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+runtime/
+*.exe
+*.res
+*.log
+*.zip
+*.tar.gz
+*.finch
+Finch Data/
+Preferences.ini
+.env*
+.DS_Store
+/download.py

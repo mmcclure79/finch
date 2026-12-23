@@ -1,0 +1,6 @@
+! Finch user filters. One Adblock Plus style rule per line.
+/ads.js|$script
+/ads/$script,image,subdocument
+/popunder.js$script
+##.ad-slot
+##[data-ad-slot]
