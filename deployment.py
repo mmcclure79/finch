@@ -65,10 +65,10 @@ def install(source, target, data):
                 return []
             if MAC:
                 return [n for n in names if n != "Contents"]
-            if not WIN:
-                return [n for n in names if n not in {"Finch", "_internal", "Feather", "Finch.png",
-                        "IDENTITY.md", "PORTABLE.md", "easylist.txt", "easyprivacy.txt", *CUSTOM}]
-            return [n for n in names if n == "Finch Data" or n.lower().endswith(".finch")]
+            packaged = {"Finch.exe" if WIN else "Finch", "_internal", "Feather",
+                        "Finch.png", "Finch.ico", "IDENTITY.md", "MEDIA.md", "PORTABLE.md",
+                        "easylist.txt", "easyprivacy.txt", *CUSTOM}
+            return [n for n in names if n not in packaged]
         shutil.copytree(source, stage, symlinks=True, ignore=ignore)
         if MAC:
             dest.parent.mkdir(parents=True, exist_ok=True)

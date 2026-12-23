@@ -5,13 +5,19 @@ from finch import Browser, QApplication
 import deployment as d
 
 app = QApplication(["test"])
-with TemporaryDirectory() as folder:
+with TemporaryDirectory() as folder, patch.object(Path, "home", return_value=Path(folder)):
     root = Path(folder)
     source = root / "USB drive" / "Finch"
     target = root / "Local install" / "Finch"
     data = source / "Finch Data"
     d.initialize(data)
-    (source / "Finch").write_text("test")
+    executable = "Finch.exe" if d.WIN else "Finch"
+    payload = source / "Contents" / "MacOS" if d.MAC else source
+    payload.mkdir(parents=True, exist_ok=True)
+    (payload / executable).write_text("test")
+    (payload / "MEDIA.md").write_text("media")
+    (payload / "_internal").mkdir()
+    (payload / "_internal" / "runtime").write_text("engine")
     (source / "unrelated.txt").write_text("private")
     (data / "domains.txt").write_text("custom.example\n")
     (data / "allow.txt").write_text("allowed.example\n")
@@ -25,6 +31,10 @@ with TemporaryDirectory() as folder:
         d.install(source,target,data)
         local=d.installed_data(target)
         assert not (target/"unrelated.txt").exists()
+        installed = target / payload.relative_to(source)
+        assert (installed / executable).is_file()
+        assert (installed / "MEDIA.md").is_file()
+        assert (installed / "_internal" / "runtime").read_text() == "engine"
         for name in d.DATA_FILES:
             assert (data/name).read_bytes()==(local/name).read_bytes()
         two=Browser(local)
