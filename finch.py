@@ -178,9 +178,12 @@ class Browser(QMainWindow):
         passwords.setToolTip("Open Bitwarden in a temporary private window for this tab")
         passwords.clicked.connect(self.vault.request)
         bar.addWidget(passwords)
-        self.badge = QPushButton("0 blocked · v0.7.3")
+        self.badge = QPushButton("0 blocked · v0.8.0-dev.1")
         self.badge.clicked.connect(self.details)
         bar.addWidget(self.badge)
+        media = bar.addAction("Playback")
+        media.setToolTip("Test audio and video support offline")
+        media.triggered.connect(self.check_playback)
         self.setStyleSheet("""
             QMainWindow,QToolBar,QTabBar {background:#162c30; border:0}
             QToolBar {padding:7px}
@@ -194,6 +197,12 @@ class Browser(QMainWindow):
         QShortcut(QKeySequence("Ctrl+L"), self, activated=self.focus_address)
         QShortcut(QKeySequence("Ctrl+W"), self, activated=lambda: self.close_tab(self.tabs.currentIndex()))
         self.new_tab()
+
+    def check_playback(self):
+        from media_check import PlaybackCheck
+        dialog = PlaybackCheck(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def focus_address(self):
         self.address.setFocus()
@@ -287,7 +296,7 @@ class Browser(QMainWindow):
 
     def record(self, host):
         self.count += 1
-        self.badge.setText(f"{self.count} blocked · v0.7.3")
+        self.badge.setText(f"{self.count} blocked · v0.8.0-dev.1")
         self.badge.setToolTip("Last blocked domain · " + host)
 
     def details(self):
@@ -308,6 +317,9 @@ class Browser(QMainWindow):
 
 def main():
     app = QApplication(sys.argv[:1])
+    if sys.argv[1:] == ["--check-playback"]:
+        from media_check import run_check
+        sys.exit(run_check(app))
     import deployment
     app.setWindowIcon(QIcon(str(ROOT / "Finch.png")))
     selection = deployment.choose()

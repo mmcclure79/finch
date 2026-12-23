@@ -1,3 +1,4 @@
+Finch 0.8.0-dev.1 · Offline playback diagnostics. H.264 and AAC are still unsupported in the bundled engine.
 Finch 0.7.3 · Fix app launchers and other scripts that contain "ads" inside a word.
 Finch 0.7.2 · Bookmark menu uses the Identity menu colors. Windows runs the browser as Finch.exe.
 Finch 0.7.1 · Toolbar bookmarks and keyboard shortcut.
