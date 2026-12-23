@@ -21,7 +21,7 @@ for cancel in (True, False):
             if dialog.results:
                 break
             QTest.qWait(100)
-        assert dialog.results and dialog.results[0] == "Passed", dialog.results
+        assert dialog.results and len(dialog.results) == 4 and dialog.results[0] == "Passed", dialog.results
         assert all(value in ("Passed", "Unsupported") for value in dialog.results)
         print(dialog.results)
         dialog.accept()

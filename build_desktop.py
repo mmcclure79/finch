@@ -1,0 +1,107 @@
+"""Build Qt WebEngine in a dedicated native Qt SDK, then freeze and test Finch."""
+import argparse
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import venv
+
+ROOT = Path(__file__).resolve().parent
+WIN = sys.platform == 'win32'
+MAC = sys.platform == 'darwin'
+
+
+def run(*args, cwd=ROOT):
+    subprocess.run(list(map(str, args)), cwd=cwd, check=True)
+
+
+def check_environment():
+    if os.getenv('QTWEBENGINE_DISABLE_SANDBOX') or os.getenv('QTWEBENGINE_CHROMIUM_FLAGS'):
+        raise SystemExit('Clear WebEngine overrides before building.')
+    for key in ('QTWEBENGINEPROCESS_PATH', 'QTWEBENGINE_RESOURCES_PATH',
+                'QTWEBENGINE_LOCALES_PATH', 'PYTHONPATH', 'QT_PLUGIN_PATH'):
+        if os.getenv(key):
+            raise SystemExit(f'Clear {key} to avoid loading an external runtime.')
+
+
+def compile_engine(sdk, source, work, jobs):
+    configure = sdk / 'bin' / ('qt-configure-module.bat' if WIN else 'qt-configure-module')
+    if not configure.is_file() or not (source / 'src/3rdparty/chromium/BUILD.gn').is_file():
+        raise SystemExit('Need a full Qt SDK and matching Qt WebEngine source including Chromium.')
+    if not shutil.which('cmake') or not shutil.which('ninja'):
+        raise SystemExit('Install CMake and Ninja on this build host.')
+    work.mkdir(parents=True, exist_ok=True)
+    run(configure, source, '-webengine-proprietary-codecs', '--',
+        '-DCMAKE_BUILD_TYPE=Release', '-DFEATURE_webengine_system_ffmpeg=OFF',
+        '-DQT_BUILD_TESTS=OFF', '-DQT_BUILD_EXAMPLES=OFF', cwd=work)
+    cache = (work / 'CMakeCache.txt').read_text(errors='replace')
+    if not re.search(r'^QT_FEATURE_webengine_proprietary_codecs:\w+=(ON|TRUE|1)$', cache, re.M):
+        raise SystemExit('Qt did not enable proprietary codecs.')
+    run('cmake', '--build', '.', '--config', 'Release', '--parallel', jobs, cwd=work)
+    run('cmake', '--install', '.', '--prefix', sdk, '--config', 'Release', cwd=work)
+
+
+def freeze(sdk, work):
+    # Keep the stock PyQt Qt runtime wheels out of the build environment.
+    env = work / 'python'
+    if env.exists() or (work / "verified").exists():
+        raise SystemExit('Use a fresh work folder for each packaging attempt.')
+    venv.create(env, with_pip=True)
+    python = env / ('Scripts/python.exe' if WIN else 'bin/python')
+    def pip(*args):
+        run(python, '-m', 'pip', 'install', *args)
+    pip('PyInstaller>=6.16,<7', 'PyQt6-sip>=13.13,<14', 'adblock==0.6.0', 'cryptography>=45')
+    pip('--no-deps', 'PyQt6==6.12.2', 'PyQt6-WebEngine==6.140.1')
+    package = Path(subprocess.check_output([python, '-c',
+        'import PyQt6; print(PyQt6.__path__[0])'], text=True).strip())
+    if WIN:
+        run('cmd.exe', '/d', '/c', 'mklink', '/J', package / 'Qt6', sdk)
+    else:
+        (package / 'Qt6').symlink_to(sdk, target_is_directory=True)
+    run(python, '-c', 'from PyQt6.QtCore import qVersion; '
+        'from PyQt6.QtWebEngineCore import qWebEngineVersion; '
+        'assert (qVersion(), qWebEngineVersion()) == ("6.12.1", "6.140.1")')
+    subprocess.run([python, ROOT / "portable.py", "--check-playback"], cwd=ROOT, timeout=60, check=True)
+    dist = work / 'candidate'
+    options = ['--windowed'] if WIN or MAC else []
+    if WIN:
+        options += ['--icon', ROOT / 'Finch.ico']
+    run(python, '-m', 'PyInstaller', '--onedir', '--name', 'Finch', *options,
+        '--distpath', dist, '--workpath', work / 'freeze', '--specpath', work,
+        '--paths', ROOT, ROOT / 'portable.py')
+    app = dist / ('Finch.app' if MAC else 'Finch')
+    root = app / 'Contents/MacOS' if MAC else app
+    for file in ('IDENTITY.md', 'MEDIA.md', 'easylist.txt', 'easyprivacy.txt',
+                 'filters.txt', 'Finch.png', 'Finch.ico', 'domains.txt', 'allow.txt', 'PORTABLE.md'):
+        shutil.copy2(ROOT / file, root)
+    shutil.copytree(ROOT / 'Feather', root / 'Feather', ignore=shutil.ignore_patterns('__pycache__'))
+    if MAC:
+        info = app / 'Contents/Info.plist'
+        meta = plistlib.loads(info.read_bytes())
+        meta.update(plistlib.loads((ROOT / 'packaging/Info.plist').read_bytes()))
+        meta['CFBundleVersion'] = '8003'
+        info.write_bytes(plistlib.dumps(meta))
+        shutil.copy2(ROOT / 'Feather/Feather.icns', app / 'Contents/Resources')
+        run('codesign', '--force', '--sign', '-', app)
+    executable = root / ('Finch.exe' if WIN else 'Finch')
+    subprocess.run([executable, '--check-playback'], cwd=root, timeout=60, check=True)
+    output = work / 'verified'
+    output.mkdir()
+    app.rename(output / app.name)
+    print('Playback checks passed in both source and frozen builds.', output)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--sdk', type=Path, required=True)
+    parser.add_argument('--source', type=Path, required=True)
+    parser.add_argument('--work', type=Path, required=True)
+    parser.add_argument('--jobs', type=int, default=4)
+    args = parser.parse_args()
+    check_environment()
+    sdk, source, work = [p.resolve() for p in (args.sdk, args.source, args.work)]
+    compile_engine(sdk, source, work / 'engine', args.jobs)
+    freeze(sdk, work)
