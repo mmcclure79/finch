@@ -68,6 +68,11 @@ class PlaybackCheck(QDialog):
         self.view.settings().setAttribute(
             QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        if getattr(parent, "data_dir", None):
+            from codec_panel import Panel, openh264
+            if openh264.TARGET:
+                codec = buttons.addButton("OpenH264 · Local video…", QDialogButtonBox.ButtonRole.ActionRole)
+                codec.clicked.connect(lambda: Panel(self, parent.data_dir).exec())
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.timer = QTimer(self)
