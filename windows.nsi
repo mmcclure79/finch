@@ -14,7 +14,7 @@ Section
   File /r "dist/windows/*"
   HideWindow
   ClearErrors
-  ExecWait '"$PLUGINSDIR\Finch\runtime\pythonw.exe" -I -B portable.py --bundle "$EXEDIR\."' $0
+  ExecWait '"$PLUGINSDIR\Finch\Finch.exe" --bundle "$EXEDIR\."' $0
   IfErrors failed
   StrCmp $0 0 done
   failed:

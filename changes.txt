@@ -1,3 +1,4 @@
+Finch 0.7.2 · Bookmark menu uses the Identity menu colors. Windows runs the browser as Finch.exe.
 Finch 0.7.1 · Toolbar bookmarks and keyboard shortcut.
 Passwords opens the US Bitwarden web vault on explicit request for an HTTPS top-level password field. This is experimental, with no extension or autofill. Private session ends on any clipboard change, navigation, tab switch, dismissal or after 3 minutes. Clear the clipboard and clipboard history after pasting. SSO redirects outside the vault are blocked.
 Closing the last tab returns to the Finch start page. Close the window to exit.
