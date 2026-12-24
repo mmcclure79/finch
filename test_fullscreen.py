@@ -29,11 +29,18 @@ for mode in ("escape", "page", "tab"):
         browser.showMaximized()
         QTest.qWait(400)
     maximized = browser.isMaximized()
+    pane = view.rect().translated(view.mapTo(browser.tabs, view.rect().topLeft()))
+    expected = browser.tabs.rect()
+    expected.setTop(browser.tabs.tabBar().geometry().bottom() + 1)
+    assert pane == expected, (pane, expected)
     view.setFocus()
     QTest.mouseClick(view.focusProxy(), Qt.MouseButton.LeftButton)
     wait_for(browser.isFullScreen)
     assert not browser.toolbar.isVisible() and not browser.tabs.tabBar().isVisible()
     QTest.qWait(600)
+    screen = browser.screen().geometry()
+    viewport = view.rect().translated(view.mapToGlobal(view.rect().topLeft()))
+    assert viewport == screen, (viewport, screen)
     result = []
     view.page().runJavaScript("document.fullscreenElement === document.querySelector('video') "
                               "&& document.fullscreenElement.getVideoPlaybackQuality().totalVideoFrames > 0",

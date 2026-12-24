@@ -124,6 +124,7 @@ class Browser(QMainWindow):
         self.guard.hit.connect(self.record)
         self.count = 0
         self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
         self.tabs.tabCloseRequested.connect(self.close_tab)
