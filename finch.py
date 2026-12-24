@@ -13,7 +13,7 @@ from rules import Rules, ROOT
 from PyQt6.QtWidgets import QLabel, QMenu, QToolButton
 from PyQt6.QtGui import QIcon
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtWebEngineCore import QWebEngineScript, QWebEngineSettings
+from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineScript, QWebEngineSettings
 
 
 def protections(profile):
@@ -129,7 +129,16 @@ class Browser(QMainWindow):
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.currentChanged.connect(self.sync)
         self.setCentralWidget(self.tabs)
-        bar = QToolBar()
+        self.fullscreen_view = None
+        self.escape = QShortcut(QKeySequence("Esc"), self, activated=self.exit_fullscreen)
+        self.escape.setEnabled(False)
+        self.fullscreen_hint = QLabel(self)
+        self.fullscreen_hint.setTextFormat(Qt.TextFormat.PlainText)
+        self.fullscreen_hint.setStyleSheet("background:#162c30;color:white;padding:10px")
+        self.fullscreen_hint.hide()
+        self.hint_timer = QTimer(self, singleShot=True)
+        self.hint_timer.timeout.connect(self.fullscreen_hint.hide)
+        bar = self.toolbar = QToolBar()
         brand = QLabel()
         brand.setPixmap(self.logo.pixmap(36, 36))
         brand.setToolTip("Finch · Private browsing")
@@ -196,6 +205,7 @@ class Browser(QMainWindow):
         self.new_tab()
 
     def focus_address(self):
+        self.exit_fullscreen()
         self.address.setFocus()
         self.address.selectAll()
 
@@ -204,8 +214,54 @@ class Browser(QMainWindow):
         view.setFocus()
         view.setUrl(destination(self.address.text()))
 
+    def fullscreen_request(self, view, request):
+        if not request.toggleOn():
+            request.accept()
+            self.restore_browser(view)
+            return
+        if view is not self.tabs.currentWidget() or not self.isActiveWindow() or self.fullscreen_view:
+            request.reject()
+            return
+        self.fullscreen_view = view
+        self.previous_state = self.windowState()
+        self.hidden_controls = [w for w in (self.toolbar, self.tabs.tabBar(), self.statusBar())
+                                if w.isVisible()]
+        request.accept()
+        for widget in self.hidden_controls:
+            widget.hide()
+        self.escape.setEnabled(True)
+        self.showFullScreen()
+        view.setFocus()
+        hint = self.fullscreen_hint
+        hint.setText(f"{request.origin().host() or 'Finch'} · Press Esc to exit fullscreen")
+        hint.adjustSize()
+        hint.move(max(0, (self.width() - hint.width()) // 2), 24)
+        hint.show()
+        hint.raise_()
+        self.hint_timer.start(3000)
+
+    def restore_browser(self, view):
+        if view is not self.fullscreen_view:
+            return
+        self.fullscreen_view = None
+        self.escape.setEnabled(False)
+        self.fullscreen_hint.hide()
+        self.setWindowState(self.previous_state)
+        for widget in self.hidden_controls:
+            widget.show()
+
+    def exit_fullscreen(self):
+        view = self.fullscreen_view
+        if view is not None:
+            view.page().triggerAction(QWebEnginePage.WebAction.ExitFullScreen)
+            self.restore_browser(view)
+
     def new_tab(self):
         view = View(self)
+        view.settings().setAttribute(QWebEngineSettings.WebAttribute.FullScreenSupportEnabled, True)
+        view.page().fullScreenRequested.connect(lambda request: self.fullscreen_request(view, request))
+        view.loadStarted.connect(lambda: self.exit_fullscreen() if view is self.fullscreen_view else None)
+        view.renderProcessTerminated.connect(lambda *_: self.restore_browser(view))
         view.page().newWindowRequested.connect(view.popup)
         view.loadFinished.connect(view.cosmetics)
         view.loadStarted.connect(self.vault.invalidate)
@@ -281,6 +337,8 @@ class Browser(QMainWindow):
 
     def sync(self):
         view = self.tabs.currentWidget()
+        if self.fullscreen_view is not view:
+            self.exit_fullscreen()
         if view:
             self.address.setText(view.url().toString())
             self.update_star()
