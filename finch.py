@@ -181,9 +181,6 @@ class Browser(QMainWindow):
         self.badge = QPushButton("0 blocked · v0.8.0-dev.3")
         self.badge.clicked.connect(self.details)
         bar.addWidget(self.badge)
-        media = bar.addAction("Playback")
-        media.setToolTip("Test audio and video support offline")
-        media.triggered.connect(self.check_playback)
         self.setStyleSheet("""
             QMainWindow,QToolBar,QTabBar {background:#162c30; border:0}
             QToolBar {padding:7px}
@@ -197,12 +194,6 @@ class Browser(QMainWindow):
         QShortcut(QKeySequence("Ctrl+L"), self, activated=self.focus_address)
         QShortcut(QKeySequence("Ctrl+W"), self, activated=lambda: self.close_tab(self.tabs.currentIndex()))
         self.new_tab()
-
-    def check_playback(self):
-        from media_check import PlaybackCheck
-        dialog = PlaybackCheck(self)
-        dialog.exec()
-        dialog.deleteLater()
 
     def focus_address(self):
         self.address.setFocus()

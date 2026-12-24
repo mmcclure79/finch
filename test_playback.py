@@ -1,5 +1,6 @@
 """Check the diagnostic dialog, cancellation and isolation from the open tab."""
 from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QToolBar
 from PyQt6.QtWebEngineCore import QWebEngineSettings
 from finch import QApplication, Browser
 from media_check import PlaybackCheck
@@ -7,6 +8,8 @@ from media_check import PlaybackCheck
 app = QApplication(["test"])
 browser = Browser()
 browser.show()
+assert all(action.text() != "Playback"
+           for bar in browser.findChildren(QToolBar) for action in bar.actions())
 tab = browser.tabs.currentWidget()
 attr = QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture
 before = tab.settings().testAttribute(attr)
