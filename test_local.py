@@ -30,6 +30,10 @@ seen = []
 
 
 class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        # Windowed Windows builds have no stderr. Requests are recorded in seen.
+        pass
+
     def do_GET(self):
         seen.append(self.path)
         self.send_response(200)

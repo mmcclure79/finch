@@ -15,3 +15,20 @@ The builder requests Qt's proprietary codec feature and bundled FFmpeg. It uses 
 Playback runs local synthetic tests for WebM, MP4, HE-AAC v2 via Media Source Extensions and fragmented H.264/AAC via Media Source Extensions. Each clip must finish decoding with audio data and each video must produce frames. Run Finch --check-playback for an exit code suitable for build verification. Keep the sandbox enabled. The normal pip requirements are suitable for UI development but the standard wheels fail the media gate.
 
 Before release also verify real sound, seeking, autoplay policy, acceleration and software fallback on each OS. Check signed-in TikTok video and comments independently, including with ad blocking enabled. No DRM support is implied.
+
+## Windows 11 standalone test build
+
+Install the MSVC x64 toolset with ATL, Windows SDK 10.0.26100 or newer, Qt's GNU utilities (Bison, Flex and gperf), Node.js and the prerequisites above. Install html5lib into the Python environment running the builder. Use a short local build path. The builder selects Release or RelWithDebInfo from the SDK and checks the Qt 6.12.1, WebEngine 6.140.1 and Chromium security patch 158.0.8127.89 versions. Review Qt security updates before changing these pins.
+
+After the verified folder passes playback and the local ad-blocking test, run NSIS from the repository root. Replace the example absolute paths with your build and output locations.
+
+    makensis /DFINCH_PAYLOAD=C:\Finch\Browser\package2\verified\Finch /DFINCH_OUTPUT=C:\Finch\Browser\Testing\Finch-0.8.0.exe windows.nsi
+
+The x86 Unicode launcher extracts the x64 browser to a temporary directory and waits for it to close. Portable data stays beside the launcher. Test the final file from PowerShell and check both exit codes.
+
+    foreach ($check in '--check-playback','--self-test') {
+        $process = Start-Process C:\Finch\Browser\Testing\Finch-0.8.0.exe -ArgumentList $check -Wait -PassThru
+        if ($process.ExitCode -ne 0) { throw "$check failed" }
+    }
+
+The muted synthetic tests measure browser decoding. They do not verify speaker output or playback on a particular website.

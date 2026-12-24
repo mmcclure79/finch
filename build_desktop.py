@@ -63,14 +63,21 @@ def compile_engine(sdk, source, work, jobs):
     if not shutil.which('cmake') or not shutil.which('ninja'):
         raise SystemExit('Install CMake and Ninja on this build host.')
     work.mkdir(parents=True, exist_ok=True)
+    cache_file = work / 'CMakeCache.txt'
+    requested = release_config(cache_file.read_text(errors='replace')) if cache_file.exists() else 'Release'
     run(configure, source, '-webengine-proprietary-codecs', '--',
         f'-DPython3_EXECUTABLE={Path(sys.executable).as_posix()}',
         '-DQT_SHOW_EXTRA_IDE_SOURCES=OFF',
-        '-DCMAKE_BUILD_TYPE=Release', '-DFEATURE_webengine_system_ffmpeg=OFF',
+        f'-DCMAKE_BUILD_TYPE={requested}', '-DFEATURE_webengine_system_ffmpeg=OFF',
         '-DQT_BUILD_TESTS=OFF', '-DQT_BUILD_EXAMPLES=OFF', cwd=work)
-    cache = (work / 'CMakeCache.txt').read_text(errors='replace')
-    check_features(cache)
+    cache = cache_file.read_text(errors='replace')
     config = release_config(cache)
+    # Qt's get_install_config uses CMAKE_BUILD_TYPE even with Ninja Multi-Config.
+    # Keep ICU and locale paths aligned with the selected Chromium output.
+    if config != requested:
+        run('cmake', '-S', source, '-B', work, f'-DCMAKE_BUILD_TYPE={config}', cwd=work)
+        cache = cache_file.read_text(errors='replace')
+    check_features(cache)
     run('cmake', '--build', '.', '--config', config, '--parallel', jobs, cwd=work)
     run('cmake', '--install', '.', '--prefix', sdk, '--config', config, cwd=work)
 
@@ -88,10 +95,16 @@ def freeze(sdk, work):
     pip('--no-deps', 'PyQt6==6.12.2', 'PyQt6-WebEngine==6.140.1')
     package = Path(subprocess.check_output([python, '-c',
         'import PyQt6; print(PyQt6.__path__[0])'], text=True).strip())
+    # PyQt6 can install editor API files even with --no-deps.
+    runtime = package / 'Qt6'
+    if runtime.exists():
+        if {p.name for p in runtime.iterdir()} != {'qsci'}:
+            raise SystemExit(f'Unexpected Qt runtime in {runtime}')
+        runtime.rename(package / 'editor-api')
     if WIN:
-        run('cmd.exe', '/d', '/c', 'mklink', '/J', package / 'Qt6', sdk)
+        run('cmd.exe', '/d', '/c', 'mklink', '/J', runtime, sdk)
     else:
-        (package / 'Qt6').symlink_to(sdk, target_is_directory=True)
+        runtime.symlink_to(sdk, target_is_directory=True)
     check_runtime(python)
     subprocess.run([python, ROOT / "portable.py", "--check-playback"], cwd=ROOT, timeout=60, check=True)
     dist = work / 'candidate'
@@ -117,6 +130,7 @@ def freeze(sdk, work):
         run('codesign', '--force', '--sign', '-', app)
     executable = root / ('Finch.exe' if WIN else 'Finch')
     subprocess.run([executable, '--check-playback'], cwd=root, timeout=60, check=True)
+    subprocess.run([executable, '--self-test'], cwd=root, timeout=60, check=True)
     output = work / 'verified'
     output.mkdir()
     app.rename(output / app.name)
