@@ -44,6 +44,12 @@ class Page(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/favicon.ico":
+            self.send_response(204)
+            self.end_headers()
+            return
+        if self.path in ("/field-popup", "/field-redirect", "/new-destination"):
+            self.server.unwanted.append(self.path)
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
@@ -77,6 +83,34 @@ class Page(BaseHTTPRequestHandler):
                   }, 100);
                 },100);
                 </script>""").encode())
+            return
+        if self.path == "/editor":
+            self.wfile.write(b"""
+              <textarea style="position:fixed;inset:0;width:100%%;height:100%%"
+                onfocus="document.title='Editor focused'"
+                onclick="window.open('http://localhost:%d/new-destination')"></textarea>
+              """ % self.server.server_port)
+            return
+        if self.path == "/guard":
+            self.wfile.write(b"""
+              <input type="search" style="position:fixed;inset:0;width:100%;height:100%"
+                     onfocus="document.title='Focused'">
+              <a hidden href="/app" target="_blank">Continue</a>
+              <script>
+              window.addEventListener('pointerdown', e => {
+                if (e.target.matches('input')) window.open('/field-popup');
+              },true);
+              document.querySelector('input').onclick = e => {
+                setTimeout(()=>location.assign('/field-redirect'),50);
+                setTimeout(()=>{
+                  e.target.hidden=true;
+                  const a=document.querySelector('a');
+                  a.hidden=false;
+                  a.style='display:block;height:140px';
+                  document.title='Next link';
+                },350);
+              };
+              </script>""")
             return
         if self.path == "/launcher":
             self.wfile.write(b'<iframe style="border:none" src="/tiles"></iframe>')
@@ -184,6 +218,28 @@ def exercise(window, url):
     view.setUrl(QUrl(url + "countdown"))
     wait("ad countdown hidden, normal controls intact", lambda: window.tabs.tabText(0) == "Countdown cleared", 5)
     events.clear()
+    denied_events = []
+    window.bridge.event.connect(lambda i, n, v: denied_events.append(i) if n == "fieldblocked" else None)
+    view.setUrl(QUrl(url + "guard"))
+    wait("field fixture", lambda: 200 in events)
+    QTest.qWait(250)
+    click_tile(view)
+    wait("popup and same-tab field redirect blocked", lambda: len(denied_events) >= 2, 3)
+    assert window.tabs.count() == 1 and view.url() == QUrl(url + "guard")
+    wait("field fixture switched to real link", lambda: window.tabs.tabText(0) == "Next link", 3)
+    click_tile(view)
+    wait("immediate genuine link still works", lambda: window.tabs.tabText(1) == "Isolated", 3)
+    window.close_tab(1)
+    events.clear()
+    view.setUrl(QUrl(url + "editor"))
+    wait("editor ready", lambda: 200 in events)
+    QTest.qWait(250)
+    denied_events.clear()
+    click_tile(view)
+    wait("different host blocked and editor focused", lambda: denied_events and
+         window.tabs.tabText(0) == "Editor focused", 3)
+    assert window.tabs.count() == 1
+    events.clear()
     view.setUrl(QUrl(url + "launcher"))
     wait("launcher loaded", lambda: 200 in events)
     QTest.qWait(400)
@@ -235,6 +291,7 @@ def exercise(window, url):
 def main():
     app = QApplication([])
     with tempfile.TemporaryDirectory() as profile, ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
+        server.unwanted = []
         threading.Thread(target=server.serve_forever, daemon=True).start()
         deployment.initialize(Path(profile))
         with (Path(profile) / "filters.txt").open("a", encoding="utf-8") as f:
@@ -252,6 +309,7 @@ def main():
                 wait("host shutdown", lambda: not Bridge.running and not window.isVisible())
                 server.shutdown()
                 print("exit", window.bridge.proc.returncode, flush=True)
+        assert not server.unwanted, server.unwanted
         assert window.bridge.proc.returncode == 0 and not Path(window.bridge.root).exists()
 
 

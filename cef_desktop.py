@@ -339,6 +339,8 @@ class CefView(QWidget):
             if self.pending:
                 self.send("go " + self.pending)
                 self.pending = None
+        elif name == "fieldblocked":
+            owner.record("Unrequested navigation from text field")
         elif name == "loading":
             self.loadStarted.emit()
             self.callback = None

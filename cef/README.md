@@ -23,6 +23,29 @@ listener or page-to-native scripting interface is enabled. User-initiated HTTP(S
 popup rules and opened as independent Finch tabs without an opener. Automatic
 popups, vault popups, downloads and web permissions are denied. Only HTTP and HTTPS browsing is supported.
 
+### Text-field click protection
+
+Normal desktop tabs install a passive pointer listener at renderer context
+creation. A trusted primary press on a text input, textarea, editable region
+or textbox sends a restriction signal to that tab. For 1.2 seconds Finch
+rejects popup requests and link-style top-level navigations, including
+same-origin ones. The next trusted press outside the field in the same
+frame ends the restriction early. Explicit navigation, form submissions,
+history and redirects retain the existing navigation checks. A legitimate
+field that opens a separate picker window can also trigger this rule.
+
+The private callback is held by the listener. It is not installed on the
+window or made available as a page API. The signal carries no field values,
+keystrokes, pointer coordinates, destination or field identifier. Only the
+deadline and source frame are needed for the decision. No click history is
+saved. The vault and diagnostic windows do not enable the listener.
+
+This is a heuristic. It cannot guarantee interception of delayed actions,
+overlays that receive the press instead of the field, or sites that prevent
+normal input handling. Existing URL filters and popup checks still apply.
+
+### Site filters
+
 On ext.to, clicks in the search field can launch unrelated affiliate sites.
 The desktop policy blocks third-party popup tabs from that site, including
 legitimate external new-tab links. The site also places hidden links to

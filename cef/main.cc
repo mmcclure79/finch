@@ -1,6 +1,8 @@
 #include <windows.h>
 #include <mutex>
 #include <map>
+#include <set>
+#include "include/cef_v8.h"
 #include <sstream>
 #include <functional>
 #include <string>
@@ -11,7 +13,7 @@
 #include "include/cef_devtools_message_observer.h"
 
 // Only the browser process talks to the local Rules instance. No HTTP bridge,
-// debugging port, request bodies, headers or JavaScript bindings.
+// debugging port, request bodies, headers or page-accessible JavaScript bindings.
 namespace {
 constexpr char kLive[] = "https://www.twitch.tv/directory/all";
 std::mutex channel;
@@ -134,6 +136,7 @@ class Finch : public CefClient, public CefLifeSpanHandler,
 };
 
 #include "desktop.inc"
+#include "click_guard.inc"
 
 class App final : public CefApp, public CefBrowserProcessHandler {
  public:
@@ -175,7 +178,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int,
                                     void* sandbox, cef_version_info_t*) {
   if (!sandbox) return 10;
   CefMainArgs args(instance);
-  int rc = CefExecuteProcess(args, nullptr, sandbox);
+  int rc = CefExecuteProcess(args, new DesktopRenderer, sandbox);
   if (rc >= 0) return rc;
   if (GetFileType(GetStdHandle(STD_INPUT_HANDLE)) != FILE_TYPE_PIPE ||
       GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) != FILE_TYPE_PIPE) return 11;
