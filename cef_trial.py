@@ -9,7 +9,7 @@ import tempfile
 import threading
 from urllib.parse import urlsplit
 
-from rules import Rules, ROOT
+from rules import Rules, ROOT, CEF_BUNDLE
 
 LOGIN = "https://www.twitch.tv/login"
 LIVE = "https://www.twitch.tv/directory/all"
@@ -53,7 +53,7 @@ def run(mode, *, variant=None, check_host=None):
     with tempfile.TemporaryDirectory(prefix="FinchCEF-") as root:
         variant = variant or os.environ.get("FINCH_CEF_VARIANT", "stock")
         output = {"stock": "build", "codecs": "build/codecs"}[variant]
-        exe = ROOT / output / "Release/FinchCEF.exe"
+        exe = ROOT / "cef/FinchCEF.exe" if CEF_BUNDLE else ROOT / output / "Release/FinchCEF.exe"
         print("Testing", exe, flush=True)
         with subprocess.Popen([exe], cwd=exe.parent, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:

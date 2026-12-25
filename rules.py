@@ -6,6 +6,9 @@ from pathlib import Path
 ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 
 
+CEF_BUNDLE = getattr(sys, "frozen", False) and (ROOT / "cef/FinchCEF.exe").is_file()
+
+
 def parse(lines):
     for line in lines:
         fields = line.partition("#")[0].lower().split()

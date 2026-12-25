@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from PyQt6.QtCore import QFile, QProcess, QStandardPaths, Qt
 from PyQt6.QtWidgets import QMessageBox
-from rules import ROOT
+from rules import ROOT, CEF_BUNDLE
 
 WIN = sys.platform == "win32"
 MAC = sys.platform == "darwin"
@@ -17,7 +17,7 @@ DATA_FILES = CUSTOM + ("Preferences.ini", "Startup.finch")
 def paths():
     home = Path.home()
     if WIN:
-        target = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Finch"
+        target = Path(os.environ["LOCALAPPDATA"]) / "Programs" / ("Finch CEF" if CEF_BUNDLE else "Finch")
         source = ROOT
         base = Path(sys.argv[2]).resolve() if len(sys.argv) == 3 and sys.argv[1] == "--bundle" else ROOT
     elif MAC:
@@ -27,7 +27,7 @@ def paths():
     else:
         target = home / ".local/opt/Finch"
         source = base = ROOT
-    return source, target, base / "Finch Data"
+    return source, target, base / ("Finch CEF Data" if CEF_BUNDLE else "Finch Data")
 
 
 def installed_data(target):
@@ -39,6 +39,8 @@ def installed_data(target):
 def copy_data(old, new):
     new.mkdir(parents=True, exist_ok=False, mode=0o700)
     names = set(DATA_FILES)
+    if old.is_symlink() or old.is_junction():
+        raise ValueError("Cannot import a linked data folder.")
     if old.is_dir():
         names.update(f.name for f in old.iterdir() if f.suffix.lower() == ".finch")
     for name in names:
@@ -68,6 +70,8 @@ def install(source, target, data):
             packaged = {"Finch.exe" if WIN else "Finch", "_internal", "Feather",
                         "Finch.png", "Finch.ico", "IDENTITY.md", "MEDIA.md", "PORTABLE.md",
                         "easylist.txt", "easyprivacy.txt", *CUSTOM}
+            if CEF_BUNDLE:
+                packaged.update({"cef", "CEF.md", "changes.txt"})
             return [n for n in names if n not in packaged]
         shutil.copytree(source, stage, symlinks=True, ignore=ignore)
         if MAC:
@@ -82,6 +86,12 @@ def install(source, target, data):
                     dest.rename(prepared)
                     raise
         else:
+            if CEF_BUNDLE:
+                import subprocess
+                try:
+                    prepare_cef(stage / "cef")
+                except subprocess.SubprocessError as exc:
+                    raise ValueError("Could not prepare the installed sandbox runtime.") from exc
             copy_data(data, stage / "Finch Data")
             stage.rename(target)
 
@@ -90,7 +100,7 @@ def shortcut(target):
     if WIN:
         menu = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.ApplicationsLocation))
         menu.mkdir(parents=True, exist_ok=True)
-        link = menu / "Finch.lnk"
+        link = menu / ("Finch CEF.lnk" if CEF_BUNDLE else "Finch.lnk")
         return not link.exists() and QFile.link(str(target / "Finch.exe"), str(link))
     if not MAC:
         menu = Path(os.getenv("XDG_DATA_HOME") or Path.home()/".local/share") / "applications"
@@ -128,10 +138,10 @@ def choose():
     if source.resolve() == target.resolve():
         return installed_data(target), False
     box = QMessageBox()
-    box.setWindowTitle("Finch")
+    box.setWindowTitle("Finch CEF" if CEF_BUNDLE else "Finch")
     box.setTextFormat(Qt.TextFormat.PlainText)
     box.setText("How would you like to run Finch?")
-    box.setInformativeText(f"Portable data\n{portable}\n\nInstall for this user\n{target}\n\nInstallation copies saved preferences, custom lists and your startup Feather. The portable copy stays intact.")
+    box.setInformativeText(f"Portable data\n{portable}\n\nInstall for this user\n{target}\n\nInstallation copies saved preferences, custom lists and saved Feathers. The portable copy stays intact.")
     run = box.addButton("Run portable", QMessageBox.ButtonRole.AcceptRole)
     local = box.addButton("Install locally", QMessageBox.ButtonRole.ActionRole)
     box.addButton(QMessageBox.StandardButton.Cancel)
@@ -145,8 +155,26 @@ def choose():
     return None
 
 
+def prepare_cef(engine):
+    """Apply CEF's Windows LPAC runtime ACL to engine files only."""
+    import ctypes
+    import subprocess
+    if not engine.is_dir() or engine.is_symlink() or engine.is_junction():
+        raise ValueError("Expected a local CEF runtime directory.")
+    system = ctypes.create_unicode_buffer(32768)
+    if not ctypes.windll.kernel32.GetSystemDirectoryW(system, len(system)):
+        raise ctypes.WinError()
+    subprocess.run([Path(system.value) / "icacls.exe", engine, "/grant", "*S-1-15-2-2:(OI)(CI)(RX)"],
+                   check=True, timeout=45, creationflags=subprocess.CREATE_NO_WINDOW,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def initialize(data):
+    if CEF_BUNDLE and (data.is_symlink() or data.is_junction()):
+        raise ValueError("Choose a local data folder without links.")
     data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if CEF_BUNDLE and any((data / name).is_symlink() for name in DATA_FILES):
+        raise ValueError("Linked profile files are unsupported.")
     for name in CUSTOM:
         path = data / name
         if not path.exists():

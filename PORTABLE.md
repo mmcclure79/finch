@@ -1,3 +1,29 @@
+# Finch CEF for Windows 11 x64
+
+Run the unsigned development EXE from a trusted writable local folder. The
+bundle contains Python, Qt Widgets, the CEF browser, filters and media codecs.
+It runs as the current user and unpacks to a temporary folder on each launch.
+Allow 1 GiB of temporary disk space and another 1 GiB for installation.
+
+- **Run portable** keeps settings, custom lists and exported startup data in
+  `Finch CEF Data` beside the EXE. Move that folder with the EXE. Choose a
+  private location. Anyone with write access there can change your filters.
+- **Install locally** creates `%LOCALAPPDATA%\Programs\Finch CEF\Finch.exe`
+  and a Finch CEF Start Menu shortcut. The installed browser runs directly
+  with its own `Finch Data` subfolder. Existing installs are never overwritten.
+- **Identity → Install Finch locally** also works during portable browsing.
+  Export a startup Feather first to retain unsaved bookmarks. Installation
+  copies preferences, three custom filter files and top-level .finch files.
+  Tabs, session cookies, vault sessions and unrelated files are excluded.
+  The two folders do not synchronize. Qt profiles remain separate.
+- To remove the installed copy, close Finch and back up the installed data
+  before removing the Finch CEF program folder and its shortcut. No automatic
+  updater is included. Keep backups outside temporary extraction folders.
+
+Use `--check-playback` for synthetic media and renderer integrity checks and
+`--self-test` for the offline desktop test. Both return zero on success.
+The desktop diagnostic uses a temporary profile and a loopback HTTP fixture.
+
 # Legacy Qt deployment
 
 These directions describe the Qt packages. The [CEF development build](cef/README.md) uses a separate data directory and does not include an installer.

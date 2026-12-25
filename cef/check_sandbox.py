@@ -48,8 +48,12 @@ def verify_host(pid, exe):
       if ($children.CommandLine -match '--no-sandbox|--disable-sandbox') {exit 2}
       $children.ProcessId
     """.replace("PARENT", str(pid)).replace("HOST_PATH", str(exe).replace("'", "''"))
-    pids = subprocess.check_output(['powershell.exe', '-NoProfile', '-Command', query],
-                                   text=True, timeout=12)
+    system = c.create_unicode_buffer(32768)
+    if not kernel.GetSystemDirectoryW(system, len(system)):
+        raise c.WinError()
+    shell = Path(system.value) / "WindowsPowerShell/v1.0/powershell.exe"
+    pids = subprocess.check_output([shell, '-NoProfile', '-NonInteractive', '-Command', query],
+                                   text=True, timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
     if not pids.strip():
         raise RuntimeError('No renderer observed')
     for child in pids.split():

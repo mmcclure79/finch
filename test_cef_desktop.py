@@ -15,7 +15,7 @@ from PyQt6.QtCore import QUrl
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 import deployment
-from cef.check_sandbox import check
+from cef.check_sandbox import check, verify_host
 from cef_desktop import Bridge, CefBrowser, EXT_CLEANUP
 from identity import seal, unlock
 
@@ -211,6 +211,9 @@ def exercise(window, url):
     window.navigate()
     wait("private CEF page", lambda: window.bridge.private and 200 in events)
     wait("title and blocking", lambda: window.count and window.tabs.tabText(0) == "Finch test")
+    if getattr(sys, "frozen", False):
+        from cef_desktop import HOST
+        verify_host(window.bridge.proc.pid, HOST)
     assert window.bridge.reply("request 4 https://example.org/\nhttps://filtered.invalid/a") == "deny"
     assert window.bridge.reply("request 4 https://example.org/\nhttps://example.org/a") == "allow"
     window.toggle_bookmark()
@@ -251,6 +254,7 @@ def exercise(window, url):
     wait("popup and same-tab field redirect blocked", lambda: len(denied_events) >= 2, 3)
     assert window.tabs.count() == 1 and view.url() == QUrl(url + "guard")
     wait("field fixture switched to real link", lambda: window.tabs.tabText(0) == "Next link", 3)
+    QTest.qWait(80)
     click_tile(view)
     wait("immediate genuine link still works", lambda: window.tabs.tabText(1) == "Isolated", 3)
     window.close_tab(1)

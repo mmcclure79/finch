@@ -10,7 +10,7 @@ Bookmarks stay in memory. Before quitting, choose **Identity → Save startup Fe
 
 **Chromium Embedded Framework (CEF) is the official engine for new Finch development.** Windows x64 source builds default to CEF with integrated H.264/AAC. Qt Widgets provides the interface. The shared modules still import Qt WebEngine for legacy builds.
 
-See the [CEF guide](cef/README.md) for the codec-enabled SDK, sandbox checks and build prerequisites. CEF packaging, automatic updates and native Linux and macOS CEF hosts are pending. Existing Qt packages and profiles remain separate.
+See the [CEF guide](cef/README.md) for the codec-enabled SDK, sandbox checks and build prerequisites. The [Windows standalone package](PORTABLE.md) supports portable and per-user installation. Automatic updates and native Linux and macOS CEF hosts are pending. Existing Qt packages and profiles remain separate.
 
 ## Linux and macOS (legacy Qt)
 

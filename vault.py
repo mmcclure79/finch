@@ -1,8 +1,13 @@
 """On-demand web vault. No credential API, shared cookies or injected autofill."""
 from PyQt6.QtCore import QTimer, QUrl, Qt, QObject
 from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QVBoxLayout, QPushButton, QMessageBox
-from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineScript
-from PyQt6.QtWebEngineWidgets import QWebEngineView
+from rules import CEF_BUNDLE
+
+if CEF_BUNDLE:
+    QWebEnginePage = object
+else:
+    from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineScript
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 VAULT = "https://vault.bitwarden.com/"
 FIELD = """Array.from(document.querySelectorAll('input[type=password]')).some(

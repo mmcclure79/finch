@@ -15,10 +15,10 @@ from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
 import deployment
 from cef_trial import TYPES
 from finch import Browser
-from rules import ROOT, Rules
+from rules import ROOT, Rules, CEF_BUNDLE
 from vault import Session, Vault
 
-HOST = ROOT / "build/codecs/Release/FinchCEF.exe"
+HOST = ROOT / ("cef/FinchCEF.exe" if CEF_BUNDLE else "build/codecs/Release/FinchCEF.exe")
 DATA = ROOT / "runtime/Finch Data"
 
 
@@ -473,10 +473,18 @@ def main():
     if not HOST.is_file():
         QMessageBox.critical(None, "Finch CEF", "Build the codec-enabled CEF host first.")
         return 1
-    deployment.initialize(DATA)
-    window = CefBrowser(DATA)
+    selection = deployment.choose() if CEF_BUNDLE else (DATA, False)
+    if not selection:
+        return 0
+    data, portable = selection
+    try:
+        deployment.initialize(data)
+        window = CefBrowser(data, portable)
+    except (ValueError, OSError) as exc:
+        QMessageBox.warning(None, "Finch data unavailable", str(exc))
+        return 1
     window.show()
-    if (DATA / "Startup.finch").is_file():
+    if (data / "Startup.finch").is_file():
         QTimer.singleShot(0, lambda: window.identity.transfer(True, True))
     return app.exec()
 

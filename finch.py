@@ -7,13 +7,17 @@ from PyQt6.QtCore import QUrl, pyqtSignal
 from PyQt6.QtGui import QShortcut, QKeySequence
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QTabWidget, QToolBar,
                              QLineEdit, QPushButton, QMessageBox)
-from PyQt6.QtWebEngineCore import QWebEngineUrlRequestInterceptor, QWebEngineProfile
-from PyQt6.QtWebEngineWidgets import QWebEngineView
-from rules import Rules, ROOT
+from rules import Rules, ROOT, CEF_BUNDLE
 from PyQt6.QtWidgets import QLabel, QMenu, QToolButton
 from PyQt6.QtGui import QIcon
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineScript, QWebEngineSettings
+if CEF_BUNDLE:
+    # Only the widget shell is used by the frozen CEF application.
+    QWebEngineUrlRequestInterceptor = QWebEngineView = object
+else:
+    from PyQt6.QtWebEngineCore import (QWebEnginePage, QWebEngineScript, QWebEngineSettings,
+                                       QWebEngineUrlRequestInterceptor, QWebEngineProfile)
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 
 def protections(profile):

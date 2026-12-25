@@ -3,7 +3,21 @@
 CEF is the development engine for Finch. The Windows x64 source build is unsigned and has not had a production security review.
 The tests share no profile with Qt. Never share passwords or codes with a tester.
 The dedicated media and Twitch trials remain separate from the desktop UI.
-There is no installer, updater or automatic identity migration.
+The [Windows bundle](../PORTABLE.md) offers portable and per-user modes.
+There is no automatic updater or migration from the Qt browser.
+
+## Windows 11 standalone package
+
+Build the codec-enabled CEF host first. Use x64 Python 3.12 with the project
+requirements, PyInstaller 6 and NSIS 3. Use a new work directory each time.
+
+    python package_cef.py --work C:\Finch\Browser\cef-package --sdk PATH_TO_CEF_SDK
+
+The packager verifies libcef.dll against the supplied SDK, excludes Qt
+WebEngine, and runs media and desktop diagnostics on the extracted runtime
+and the single-file EXE. The mode test uses temporary application data and
+a temporary shortcut directory. Only the CEF runtime folder receives the
+CEF SDK's read/execute grant for restricted application packages.
 
 ## Windows desktop
 
