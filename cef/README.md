@@ -23,6 +23,12 @@ listener or page-to-native scripting interface is enabled. User-initiated HTTP(S
 popup rules and opened as independent Finch tabs without an opener. Automatic
 popups, vault popups, downloads and web permissions are denied. Only HTTP and HTTPS browsing is supported.
 
+On ext.to, clicks in the search field can launch unrelated affiliate sites.
+The desktop policy blocks third-party popup tabs from that site, including
+legitimate external new-tab links, and filters observed ad endpoints. This
+does not disable first-party navigation. Filter rules are applied at startup
+and reload without editing existing profile files.
+
 Passwords requires an explicit click on a top-level HTTPS page. An isolated
 world checks for a visible editable password input and reports a boolean.
 The Bitwarden web vault runs in a separate CEF process with its own temporary

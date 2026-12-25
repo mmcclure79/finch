@@ -22,12 +22,26 @@ HOST = ROOT / "build/codecs/Release/FinchCEF.exe"
 DATA = ROOT / "runtime/Finch Data"
 
 
+# Applied alongside the user's filters on startup and reload. The search
+# input on ext.to can trigger a different affiliate domain on each click.
+SITE_FILTERS = """
+*$popup,third-party,domain=ext.to
+||iqnhfudzyligc.site^$domain=ext.to
+||revenuenetwork.com^$domain=ext.to
+||betonlineaffiliates.ag^$domain=ext.to
+ext.to##a[href*="://iqnhfudzyligc.site/"]
+ext.to##iframe[src*="://iqnhfudzyligc.site/"]
+ext.to##a[href*="://record.revenuenetwork.com/"]
+ext.to##a[href*="://record.betonlineaffiliates.ag/"]
+"""
+
+
 class Guard(QObject):
     hit = pyqtSignal(str)
 
     def __init__(self, browser):
         super().__init__(browser)
-        self.rules = Rules(profile=browser.data_dir)
+        self.rules = browser.create_rules()
 
 
 class Bridge(QObject):
@@ -297,6 +311,9 @@ class CefVault(Vault):
 class CefBrowser(Browser):
     vault_type = CefVault
     version_label = "CEF prototype"
+
+    def create_rules(self):
+        return Rules(profile=self.data_dir, extra=SITE_FILTERS)
 
     def setup_engine(self):
         self.guard = Guard(self)

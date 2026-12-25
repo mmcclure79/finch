@@ -365,9 +365,12 @@ class Browser(QMainWindow):
         self.badge.setText(f"{self.count} blocked · {self.version_label}")
         self.badge.setToolTip("Last blocked domain · " + host)
 
+    def create_rules(self):
+        return Rules(profile=self.data_dir)
+
     def details(self):
         try:
-            rules = Rules(profile=self.data_dir)
+            rules = self.create_rules()
         except (OSError, UnicodeError) as error:
             QMessageBox.warning(self, "Could not reload lists", str(error))
             return

@@ -96,6 +96,12 @@ def exercise(window, url):
     view = window.tabs.currentWidget()
     events = []
     view.loaded.connect(events.append)
+    policy = window.guard.rules
+    for host in ("record.betonlineaffiliates.ag", "record.revenuenetwork.com", "new.example"):
+        assert policy.blocked(host, "https://" + host + "/", "https://ext.to/", "popup")
+    assert policy.blocked("iqnhfudzyligc.site", "https://iqnhfudzyligc.site/", "https://ext.to/", "xmlhttprequest")
+    assert not policy.blocked("ext.to", "https://ext.to/search/", "https://ext.to/", "popup")
+    assert not policy.blocked("drive.google.com", "https://drive.google.com/", "https://www.google.com/", "popup")
     window.guard.rules.block.add("blocked.invalid")
     assert window.bridge.reply("request 4 https://example.org/\nhttps://blocked.invalid/a") == "deny"
     window.address.setText(url + "?private=yes#secret")
