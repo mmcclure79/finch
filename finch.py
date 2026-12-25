@@ -109,6 +109,15 @@ class View(QWebEngineView):
 
 
 class Browser(QMainWindow):
+    def setup_engine(self):
+        self.profile = QWebEngineProfile.defaultProfile()
+        protections(self.profile)
+        self.guard = Filter(self)
+        self.profile.setUrlRequestInterceptor(self.guard)
+
+    vault_type = Vault
+    version_label = "v0.8.0-dev.3"
+
     def __init__(self, data_dir=None, portable=False):
         super().__init__()
         self.data_dir = data_dir
@@ -117,10 +126,7 @@ class Browser(QMainWindow):
         self.logo = QIcon(str(ROOT / "Finch.png"))
         self.setWindowIcon(self.logo)
         self.resize(1120, 760)
-        self.profile = QWebEngineProfile.defaultProfile()
-        protections(self.profile)
-        self.guard = Filter(self)
-        self.profile.setUrlRequestInterceptor(self.guard)
+        self.setup_engine()
         self.guard.hit.connect(self.record)
         self.count = 0
         self.tabs = QTabWidget()
@@ -183,12 +189,12 @@ class Browser(QMainWindow):
         reminder.addPermanentWidget(export)
         reminder.addPermanentWidget(dismiss)
         reminder.hide()
-        self.vault = Vault(self)
+        self.vault = self.vault_type(self)
         passwords = QPushButton("Passwords")
         passwords.setToolTip("Open Bitwarden in a temporary private window for this tab")
         passwords.clicked.connect(self.vault.request)
         bar.addWidget(passwords)
-        self.badge = QPushButton("0 blocked · v0.8.0-dev.3")
+        self.badge = QPushButton(f"0 blocked · {self.version_label}")
         self.badge.clicked.connect(self.details)
         bar.addWidget(self.badge)
         self.setStyleSheet("""
@@ -254,10 +260,13 @@ class Browser(QMainWindow):
     def exit_fullscreen(self):
         view = self.fullscreen_view
         if view is not None:
-            view.page().triggerAction(QWebEnginePage.WebAction.ExitFullScreen)
+            self.leave_video(view)
             self.restore_browser(view)
 
-    def new_tab(self):
+    def leave_video(self, view):
+        view.page().triggerAction(QWebEnginePage.WebAction.ExitFullScreen)
+
+    def create_view(self):
         view = View(self)
         view.settings().setAttribute(QWebEngineSettings.WebAttribute.FullScreenSupportEnabled, True)
         view.page().fullScreenRequested.connect(lambda request: self.fullscreen_request(view, request))
@@ -265,6 +274,10 @@ class Browser(QMainWindow):
         view.renderProcessTerminated.connect(lambda *_: self.restore_browser(view))
         view.page().newWindowRequested.connect(view.popup)
         view.loadFinished.connect(view.cosmetics)
+        return view
+
+    def new_tab(self):
+        view = self.create_view()
         view.loadStarted.connect(self.vault.invalidate)
         self.tabs.addTab(view, self.logo, "New tab")
         view.welcome = QLabel(view)
@@ -298,9 +311,12 @@ class Browser(QMainWindow):
             self.vault.session.reject()
         view = self.tabs.widget(index)
         self.tabs.removeTab(index)
-        view.deleteLater()
+        self.dispose_view(view)
         if not self.tabs.count():
             self.new_tab()
+
+    def dispose_view(self, view):
+        view.deleteLater()
 
     def toggle_bookmark(self):
         view = self.tabs.currentWidget()
@@ -346,7 +362,7 @@ class Browser(QMainWindow):
 
     def record(self, host):
         self.count += 1
-        self.badge.setText(f"{self.count} blocked · v0.8.0-dev.3")
+        self.badge.setText(f"{self.count} blocked · {self.version_label}")
         self.badge.setToolTip("Last blocked domain · " + host)
 
     def details(self):

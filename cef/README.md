@@ -2,8 +2,40 @@
 
 This is a limited compatibility test. Keep the Qt build for everyday use.
 The tests share no profile with Qt. Never share passwords or codes with a tester.
-The prototype has no vault, Feathers, bookmark management, general navigation,
-installer or updater. No identity data is migrated.
+The dedicated media and Twitch trials remain separate from the desktop UI.
+There is no installer, updater or automatic identity migration.
+
+## Desktop prototype
+
+Build the codec-enabled host below, then run `cef\desktop.cmd` on Windows x64.
+Set FINCH_PYTHON to the Python interpreter with Finch's dependencies if the
+default development environment is unavailable. Keep the launcher open.
+Desktop uses Qt Widgets for the shell and CEF for web content. The shared
+Python modules still require the Qt WebEngine imports. The prototype has
+its own settings, filter files and optional encrypted startup Feather under
+`runtime/Finch Data`. Bookmarks are session-only unless exported. Use the
+Feather menu to import selected entries. Review URL paths and exceptions.
+
+Native tab windows share an in-memory CEF request context. The Windows
+sandbox bootstrap, adblock-rust policy and permission restrictions remain
+active. The pipe carries policy URLs and UI events. No remote debugging
+listener or page-to-native scripting interface is enabled. Popups, downloads
+and web permissions are denied. Only HTTP and HTTPS browsing is supported.
+
+Passwords requires an explicit click on a top-level HTTPS page. An isolated
+world checks for a visible editable password input and reports a boolean.
+The Bitwarden web vault runs in a separate CEF process with its own temporary
+root and memory-only request context. Main navigation is restricted to
+https://vault.bitwarden.com on port 443. Vault filter requests omit query
+strings and fragments. No vault titles, form values or clipboard contents
+are requested. Closing, navigation, tab switching, clipboard changes and a
+three-minute timer end the session. Clipboard contents may remain in Windows.
+This unsigned prototype has not been audited. Use test accounts only.
+
+Run `python test_cef_desktop.py` for local checks. Add `--online` to load a
+public login fixture and Bitwarden without submitting credentials, check
+renderer integrity in both processes and simulate a clipboard change.
+These tests do not verify vault authentication or password retrieval.
 
 ## Reproduce
 
@@ -123,7 +155,7 @@ with the same network filters, sandbox and permission restrictions.
     cef\codecs.cmd live
 
 The first opens the Twitch login page. Only the account owner should interact
-with the form. The prototype is unsigned and has no general address bar or
+with the form. This dedicated trial is unsigned and has no general address bar or
 vault. Stop at the password prompt for routine compatibility checks. HTTP
 statuses alone cannot prove authentication. Close the window before starting
 the signed-out playback trial.

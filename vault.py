@@ -35,14 +35,8 @@ class Session(QDialog):
         label.setTextFormat(Qt.TextFormat.PlainText)
         label.setWordWrap(True)
         layout.addWidget(label)
-        self.web = QWebEngineView(self)
+        self.web = self.create_web(browser)
         layout.addWidget(self.web)
-        # Destroy the page before releasing its independent, memory-only profile.
-        self.profile = QWebEngineProfile(browser)
-        self.profile.setUrlRequestInterceptor(browser.guard)
-        page = VaultPage(self.profile, self.web)
-        page.destroyed.connect(self.profile.deleteLater)
-        self.web.setPage(page)
         end = QPushButton("Close vault")
         end.clicked.connect(self.reject)
         layout.addWidget(end)
@@ -55,8 +49,20 @@ class Session(QDialog):
         browser.tabs.currentChanged.connect(self.reject)
         QApplication.clipboard().dataChanged.connect(self.reject, Qt.ConnectionType.QueuedConnection)
 
+    def create_web(self, browser):
+        web = QWebEngineView(self)
+        # Destroy the page before releasing its independent, memory-only profile.
+        self.profile = QWebEngineProfile(browser)
+        self.profile.setUrlRequestInterceptor(browser.guard)
+        page = VaultPage(self.profile, web)
+        page.destroyed.connect(self.profile.deleteLater)
+        web.setPage(page)
+        return web
+
 
 class Vault(QObject):
+    session_type = Session
+
     def __init__(self, browser):
         super().__init__(browser)
         self.browser = browser
@@ -77,8 +83,10 @@ class Vault(QObject):
             return
         self.invalidate()
         token = self.generation
-        view.page().runJavaScript(FIELD, QWebEngineScript.ScriptWorldId.ApplicationWorld.value,
-            lambda found: self.checked(token, view, url, found))
+        self.check_field(view, lambda found: self.checked(token, view, url, found))
+
+    def check_field(self, view, callback):
+        view.page().runJavaScript(FIELD, QWebEngineScript.ScriptWorldId.ApplicationWorld.value, callback)
 
     def unavailable(self):
         QMessageBox.information(self.browser, "Passwords",
@@ -91,7 +99,7 @@ class Vault(QObject):
         if found is not True:
             self.unavailable()
             return
-        self.session = Session(self.browser, view)
+        self.session = self.session_type(self.browser, view)
         self.session.finished.connect(self.ended)
         self.session.open()
         self.session.web.setUrl(QUrl(VAULT))

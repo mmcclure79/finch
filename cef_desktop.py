@@ -1,0 +1,361 @@
+"""Windows CEF prototype using Finch's existing Qt Widgets shell."""
+import itertools
+import json
+import queue
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+from urllib.parse import urlsplit
+
+from PyQt6.QtCore import QObject, QTimer, QUrl, Qt, pyqtSignal
+from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
+
+import deployment
+from cef_trial import TYPES
+from finch import Browser
+from rules import ROOT, Rules
+from vault import Session, Vault
+
+HOST = ROOT / "build/codecs/Release/FinchCEF.exe"
+DATA = ROOT / "runtime/Finch Data"
+
+
+class Guard(QObject):
+    hit = pyqtSignal(str)
+
+    def __init__(self, browser):
+        super().__init__(browser)
+        self.rules = Rules(profile=browser.data_dir)
+
+
+class Bridge(QObject):
+    """Serve CEF policy calls off the GUI thread, including during HWND changes."""
+    event = pyqtSignal(int, str, str)
+    failed = pyqtSignal()
+    stopped = pyqtSignal()
+    running = set()
+
+    def __init__(self, guard, vault=False):
+        super().__init__()
+        self.guard = guard
+        self.vault = vault
+        self.private = False
+        self.ids = itertools.count(1)
+        self.commands = queue.SimpleQueue()
+        self.stopping = threading.Event()
+        self.worker = threading.Thread(target=self.serve)
+        self.proc = None
+        self.running.add(self)
+        QApplication.instance().aboutToQuit.connect(self.stop)
+        self.worker.start()
+
+    def stop(self):
+        if not self.stopping.is_set():
+            self.stopping.set()
+            watchdog = threading.Timer(6, self.kill_if_stuck)
+            watchdog.daemon = True
+            watchdog.start()
+
+    def kill_if_stuck(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+
+    def reply(self, message):
+        if message == "root":
+            return self.root
+        if message == "start":
+            return "vault" if self.vault else "desktop"
+        if message == "private":
+            self.private = True
+            return "ready"
+        if not self.private:
+            return "deny"
+        if message == "poll":
+            if self.stopping.is_set():
+                return "quit"
+            try:
+                return self.commands.get_nowait()
+            except queue.Empty:
+                return "idle"
+        if message.startswith("event "):
+            _, number, payload = message.split(" ", 2)
+            name, _, value = payload.partition(" ")
+            if not self.stopping.is_set():
+                self.event.emit(int(number), name, value)
+            return "ok"
+        if message.startswith("request "):
+            _, kind, urls = message.split(" ", 2)
+            source, target = urls.split("\n", 1)
+            host = urlsplit(target).hostname
+            typ = TYPES[int(kind)] if 0 <= int(kind) < len(TYPES) else "other"
+            if host and not self.guard.rules.blocked(host, target, source, typ):
+                return "allow"
+            if host and not self.vault:
+                self.guard.hit.emit(host)
+        if message.startswith("style ") and not self.vault:
+            selectors = self.guard.rules.selectors(message[6:])
+            safe = json.dumps([s for s in selectors if not set("{}").intersection(s)])
+            return ("(()=>{const s=document.createElement('style');s.textContent=" +
+                    safe + ".map(x=>x+'{display:none!important}').join('\\n');"
+                    "document.documentElement.appendChild(s)})()")
+        return "deny"
+
+    def serve(self):
+        try:
+            with tempfile.TemporaryDirectory(prefix="FinchCEF-") as self.root:
+                self.proc = p = subprocess.Popen(
+                    [HOST], cwd=HOST.parent, stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                with p:
+                    try:
+                        while size := p.stdout.read(4):
+                            length, = struct.unpack("<I", size)
+                            if length > 4194304:
+                                break
+                            msg = p.stdout.read(length).decode(errors="replace")
+                            data = self.reply(msg).encode()
+                            p.stdin.write(struct.pack("<I", len(data)) + data)
+                            p.stdin.flush()
+                    finally:
+                        p.stdin.close()
+                        try:
+                            p.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            p.kill()
+        except (OSError, ValueError, struct.error, RuntimeError):
+            pass
+        finally:
+            if not self.stopping.is_set():
+                self.failed.emit()
+            self.stopped.emit()
+            self.running.discard(self)
+
+
+class Fullscreen:
+    def __init__(self, view):
+        self.view = view
+
+    def toggleOn(self):
+        return True
+
+    def origin(self):
+        return self.view.url()
+
+    def accept(self):
+        pass
+
+    def reject(self):
+        self.view.send("exit")
+
+
+class CefView(QWidget):
+    loadStarted = pyqtSignal()
+    urlChanged = pyqtSignal(QUrl)
+    titleChanged = pyqtSignal(str)
+    loaded = pyqtSignal(int)
+    dismissed = pyqtSignal()
+
+    def __init__(self, browser, bridge):
+        super().__init__()
+        self.browser = browser
+        self.bridge = bridge
+        self.number = next(bridge.ids)
+        self.retiring = False
+        self.current = QUrl()
+        self.opened = self.ready = False
+        self.pending = None
+        self.token = 0
+        self.callback = None
+        self.timeout = QTimer(self, singleShot=True)
+        self.timeout.timeout.connect(lambda: self.finish(False))
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        bridge.event.connect(self.receive)
+        bridge.failed.connect(self.dismissed)
+
+    def send(self, command):
+        if self.opened:
+            self.bridge.commands.put(f"{self.number} {command}")
+
+    def url(self):
+        return QUrl(self.current)
+
+    def setUrl(self, url):
+        if url.scheme() not in ("http", "https") or not url.host() or url.userInfo():
+            self.urlChanged.emit(self.url())
+            return
+        target = bytes(url.toEncoded()).decode("ascii")
+        self.loadStarted.emit()
+        if not self.opened:
+            self.opened = True
+            self.send(f"open {int(self.winId())} {target}")
+        elif self.ready:
+            self.send("go " + target)
+        else:
+            self.pending = target
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "welcome"):
+            self.welcome.setGeometry(self.rect())
+        if self.ready:
+            self.send("size")
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if self.ready:
+            self.send("focus")
+
+    def back(self):
+        self.send("back")
+
+    def forward(self):
+        self.send("forward")
+
+    def reload(self):
+        self.send("reload")
+
+    def probe(self, callback):
+        self.token += 1
+        self.callback = callback
+        self.timeout.start(5000)
+        self.send(f"field {self.token}")
+
+    def finish(self, found):
+        self.timeout.stop()
+        callback, self.callback = self.callback, None
+        if callback:
+            callback(found)
+
+    def receive(self, number, name, value):
+        if number != self.number or not self.opened:
+            return
+        if self.retiring:
+            if name == "closed":
+                self.deleteLater()
+            return
+        owner = self.browser
+        if name == "ready":
+            self.ready = True
+            self.send("size")
+            if self.pending:
+                self.send("go " + self.pending)
+                self.pending = None
+        elif name == "loading":
+            self.loadStarted.emit()
+            self.callback = None
+        elif name == "url":
+            self.current = QUrl(value)
+            self.urlChanged.emit(self.url())
+        elif name == "title":
+            self.titleChanged.emit(value)
+        elif name == "loaded":
+            self.loaded.emit(int(value))
+        elif name == "field":
+            token, _, result = value.partition(" ")
+            if token == str(self.token):
+                self.finish(result == "yes")
+        elif name == "full":
+            owner.fullscreen_request(self, Fullscreen(self))
+        elif name == "normal":
+            owner.restore_browser(self)
+        elif name in ("dismiss", "closed", "crash"):
+            self.loadStarted.emit()
+            owner.restore_browser(self)
+            self.dismissed.emit()
+        elif name == "key" and owner.tabs.currentWidget() is self:
+            actions = {"L": owner.focus_address, "T": owner.new_tab,
+                       "D": owner.toggle_bookmark, "R": self.reload,
+                       "W": lambda: owner.close_tab(owner.tabs.currentIndex())}
+            if value in actions:
+                actions[value]()
+
+
+class CefSession(Session):
+    def create_web(self, browser):
+        self.bridge = Bridge(browser.guard, vault=True)
+        # Keep the parent HWND valid until CEF has destroyed its children.
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
+        self.finished.connect(self.bridge.stop)
+        self.bridge.stopped.connect(self.deleteLater)
+        web = CefView(browser, self.bridge)
+        web.dismissed.connect(self.reject)
+        browser.bridge.failed.connect(self.reject)
+        return web
+
+
+class CefVault(Vault):
+    session_type = CefSession
+
+    def check_field(self, view, callback):
+        view.probe(callback)
+
+
+class CefBrowser(Browser):
+    vault_type = CefVault
+    version_label = "CEF prototype"
+
+    def setup_engine(self):
+        self.guard = Guard(self)
+        self.bridge = Bridge(self.guard)
+        self.bridge.failed.connect(self.failure)
+
+    def failure(self):
+        if self.vault.session:
+            self.vault.session.reject()
+        self.exit_fullscreen()
+        QMessageBox.critical(self, "Finch CEF", "CEF stopped unexpectedly. Restart Finch CEF.")
+
+    def create_view(self):
+        view = CefView(self, self.bridge)
+        view.loadStarted.connect(lambda: self.exit_fullscreen() if view is self.fullscreen_view else None)
+        return view
+
+    def leave_video(self, view):
+        view.send("exit")
+
+    def dispose_view(self, view):
+        if view.opened and self.bridge.worker.is_alive():
+            view.retiring = True
+            view.send("close")
+        else:
+            view.deleteLater()
+
+    def closeEvent(self, event):
+        if getattr(self, "closing", False):
+            event.setAccepted(not Bridge.running)
+            return
+        super().closeEvent(event)
+        if event.isAccepted():
+            self.closing = True
+            if self.vault.session:
+                self.vault.session.reject()
+            self.bridge.stop()
+            event.ignore()
+            self.setEnabled(False)
+            self.finish_close()
+
+    def finish_close(self):
+        # Keep the Qt event loop pumping Win32 messages until native exit.
+        if Bridge.running:
+            QTimer.singleShot(25, self.finish_close)
+        else:
+            QTimer.singleShot(0, self.close)
+
+
+def main():
+    app = QApplication(sys.argv[:1])
+    if not HOST.is_file():
+        QMessageBox.critical(None, "Finch CEF", "Build the codec-enabled CEF host first.")
+        return 1
+    deployment.initialize(DATA)
+    window = CefBrowser(DATA)
+    window.show()
+    if (DATA / "Startup.finch").is_file():
+        QTimer.singleShot(0, lambda: window.identity.transfer(True, True))
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

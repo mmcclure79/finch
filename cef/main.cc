@@ -1,10 +1,14 @@
 #include <windows.h>
 #include <mutex>
+#include <map>
+#include <sstream>
+#include <functional>
 #include <string>
 #include "include/cef_app.h"
 #include "include/cef_sandbox_win.h"
 #include "include/cef_version_info.h"
 #include "include/cef_parser.h"
+#include "include/cef_devtools_message_observer.h"
 
 // Only the browser process talks to the local Rules instance. No HTTP bridge,
 // debugging port, request bodies, headers or JavaScript bindings.
@@ -35,10 +39,10 @@ std::string Ask(std::string msg) {
   return Transfer(in, result.data(), n, false) ? result : "";
 }
 
-class Finch final : public CefClient, public CefLifeSpanHandler,
+class Finch : public CefClient, public CefLifeSpanHandler,
                     public CefRequestHandler, public CefRequestContextHandler,
                     public CefResourceRequestHandler, public CefDisplayHandler,
-                    public CefDownloadHandler, public CefLoadHandler, public CefPermissionHandler {
+                    public CefDownloadHandler, public CefLoadHandler, public CefPermissionHandler, public CefKeyboardHandler, public CefContextMenuHandler {
  public:
   Finch(bool offline, bool live) : offline_(offline), live_(live) {}
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
@@ -129,11 +133,18 @@ class Finch final : public CefClient, public CefLifeSpanHandler,
   IMPLEMENT_REFCOUNTING(Finch);
 };
 
+#include "desktop.inc"
+
 class App final : public CefApp, public CefBrowserProcessHandler {
  public:
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override {return this;}
   void OnContextInitialized() override {
     auto url = Ask("start");
+    if (url == "desktop" || url == "vault") {
+      CefRefPtr<Desktop> desktop(new Desktop(url == "vault"));
+      desktop->Start();
+      return;
+    }
     bool offline = url.starts_with("data:text/html;base64,");
     if (!offline && url != kLive && url != "https://www.twitch.tv/login") {
       CefQuitMessageLoop();
