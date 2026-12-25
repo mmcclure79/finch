@@ -19,8 +19,9 @@ Feather menu to import selected entries. Review URL paths and exceptions.
 Native tab windows share an in-memory CEF request context. The Windows
 sandbox bootstrap, adblock-rust policy and permission restrictions remain
 active. The pipe carries policy URLs and UI events. No remote debugging
-listener or page-to-native scripting interface is enabled. Popups, downloads
-and web permissions are denied. Only HTTP and HTTPS browsing is supported.
+listener or page-to-native scripting interface is enabled. User-initiated HTTP(S) links requesting a new window are checked against
+popup rules and opened as independent Finch tabs without an opener. Automatic
+popups, vault popups, downloads and web permissions are denied. Only HTTP and HTTPS browsing is supported.
 
 Passwords requires an explicit click on a top-level HTTPS page. An isolated
 world checks for a visible editable password input and reports a boolean.

@@ -264,6 +264,8 @@ class CefView(QWidget):
             self.loadStarted.emit()
             owner.restore_browser(self)
             self.dismissed.emit()
+        elif name in ("newtab", "background") and not self.bridge.vault:
+            owner.open_link(self, value, name == "background")
         elif name == "key" and owner.tabs.currentWidget() is self:
             actions = {"L": owner.focus_address, "T": owner.new_tab,
                        "D": owner.toggle_bookmark, "R": self.reload,
@@ -311,6 +313,25 @@ class CefBrowser(Browser):
         view = CefView(self, self.bridge)
         view.loadStarted.connect(lambda: self.exit_fullscreen() if view is self.fullscreen_view else None)
         return view
+
+    def open_link(self, source, value, background):
+        if (source is not self.tabs.currentWidget() or self.vault.session
+                or self.bridge.stopping.is_set()):
+            return
+        target = QUrl(value, QUrl.ParsingMode.StrictMode)
+        if (not target.isValid() or target.scheme() not in ("http", "https")
+                or not target.host() or target.userInfo()):
+            return
+        host = target.host(QUrl.ComponentFormattingOption.EncodeUnicode)
+        if self.guard.rules.blocked(host, bytes(target.toEncoded()).decode("ascii"),
+                                    bytes(source.url().toEncoded()).decode("ascii"), "popup"):
+            self.record(host)
+            return
+        tab = self.new_tab()
+        tab.setUrl(target)
+        if background:
+            self.tabs.setCurrentWidget(source)
+            source.setFocus()
 
     def leave_video(self, view):
         view.send("exit")

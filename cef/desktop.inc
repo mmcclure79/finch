@@ -139,6 +139,33 @@ class Tab final : public Finch {
     CancelCheck();
     if (browser) browser->GetHost()->CloseBrowser(true);
   }
+  // Always cancel native windows. A trusted click may instead request a
+  // filtered Finch tab, without an opener or a page-controlled window.
+  bool NewTab(const CefString& target, cef_window_open_disposition_t disposition,
+              bool gesture) {
+    if (vault_ || closing || !gesture) return true;
+    if (disposition != CEF_WOD_NEW_FOREGROUND_TAB &&
+        disposition != CEF_WOD_NEW_BACKGROUND_TAB &&
+        disposition != CEF_WOD_NEW_WINDOW &&
+        disposition != CEF_WOD_NEW_POPUP) return true;
+    auto url = target.ToString();
+    if (Allowed(url, false))
+      Event(std::string(disposition == CEF_WOD_NEW_BACKGROUND_TAB ?
+                        "background " : "newtab ") + url);
+    return true;
+  }
+  bool OnBeforePopup(BrowserRef, FrameRef, int, const CefString& target,
+                     const CefString&, CefLifeSpanHandler::WindowOpenDisposition disposition,
+                     bool gesture, const CefPopupFeatures&, CefWindowInfo&,
+                     CefRefPtr<CefClient>&, CefBrowserSettings&,
+                     CefRefPtr<CefDictionaryValue>&, bool*) override {
+    return NewTab(target, disposition, gesture);
+  }
+  bool OnOpenURLFromTab(BrowserRef, FrameRef, const CefString& target,
+                        CefRequestHandler::WindowOpenDisposition disposition,
+                        bool gesture) override {
+    return NewTab(target, disposition, gesture);
+  }
   bool OnBeforeBrowse(BrowserRef, FrameRef frame, RequestRef r, bool, bool) override {
     if (!frame->IsMain()) return false;
     if (!Allowed(r->GetURL().ToString(), vault_)) return true;

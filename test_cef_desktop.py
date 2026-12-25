@@ -1,4 +1,6 @@
 """Run with the codec-enabled Windows host. --online uses no credentials."""
+import ctypes
+from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import subprocess
@@ -45,6 +47,16 @@ class Page(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
+        if self.path == "/launcher":
+            self.wfile.write(b'<iframe style="border:none" src="/tiles"></iframe>')
+            return
+        if self.path == "/tiles":
+            self.wfile.write(b'<script>window.open("/automatic")</script>'
+                             b'<a style="display:block;height:100px" target="_blank" href="/app">App</a>')
+            return
+        if self.path == "/app":
+            self.wfile.write(b'<title>App</title><script>document.title=window.opener?"Unsafe":"Isolated"</script>')
+            return
         self.wfile.write(b'<title>Finch test</title><input type=password>'
                          b'<img src="http://blocked.invalid/image">')
 
@@ -56,6 +68,28 @@ def wait(label, condition, seconds=18):
             raise AssertionError(label)
         QTest.qWait(30)
     print("PASS", label, flush=True)
+
+
+def click_tile(view):
+    # Send mouse input only to the test view's embedded child window.
+    user = ctypes.WinDLL("user32")
+    user.ChildWindowFromPointEx.argtypes = [wintypes.HWND, wintypes.POINT, wintypes.UINT]
+    user.ChildWindowFromPointEx.restype = wintypes.HWND
+    hwnd = int(view.winId())
+    point = wintypes.POINT(40, 40)
+    child = user.ChildWindowFromPointEx(hwnd, point, 7)
+    assert child and child != hwnd
+    for _ in range(6):
+        name = ctypes.create_unicode_buffer(128)
+        user.GetClassNameW(wintypes.HWND(child), name, 128)
+        if name.value.startswith("Chrome_WidgetWin"):
+            break
+        inner = user.ChildWindowFromPointEx(child, point, 7)
+        if not inner or inner == child:
+            break
+        child = inner
+    for msg, flags in [(0x200, 0), (0x201, 1), (0x202, 0)]:
+        assert user.PostMessageW(wintypes.HWND(child), msg, flags, 40 | (40 << 16))
 
 
 def exercise(window, url):
@@ -93,6 +127,18 @@ def exercise(window, url):
         window.vault.request()
         denied.assert_called_once()
     print("PASS HTTP vault refusal", flush=True)
+    events.clear()
+    view.setUrl(QUrl(url + "launcher"))
+    wait("launcher loaded", lambda: 200 in events)
+    QTest.qWait(400)
+    assert window.tabs.count() == 1
+    window.open_link(view, "https://blocked.invalid/", False)
+    window.open_link(view, "javascript:alert(1)", False)
+    assert window.tabs.count() == 1
+    click_tile(view)
+    wait("iframe tile opens isolated tab", lambda: window.tabs.tabText(1) == "Isolated", 5)
+    assert window.tabs.count() == 2 and window.tabs.currentWidget().url() == QUrl(url + "app")
+    window.close_tab(1)
     if "--online" in sys.argv:
         events.clear()
         view.setUrl(QUrl("https://the-internet.herokuapp.com/login"))
