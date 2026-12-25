@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import QApplication, QMessageBox
 
 import deployment
 from cef.check_sandbox import check
-from cef_desktop import Bridge, CefBrowser
+from cef_desktop import Bridge, CefBrowser, EXT_CLEANUP
 from identity import seal, unlock
 
 
@@ -47,6 +47,23 @@ class Page(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
+        if self.path == "/countdown":
+            script = EXT_CLEANUP.replace("location.hostname !== 'ext.to'", "location.hostname !== '127.0.0.1'")
+            self.wfile.write(("""
+                <button id="normal">Close</button><input id="searchbox">
+                <div id="shell" style="position:fixed;inset:0"><button id="timer">3</button></div>
+                <script>""" + script + """
+                setTimeout(() => {
+                  document.getElementById('timer').firstChild.data = 'Close Ad';
+                  setTimeout(() => {
+                    if (!document.getElementById('shell').offsetWidth &&
+                         document.getElementById('normal').offsetWidth &&
+                         document.getElementById('searchbox').offsetWidth)
+                      document.title = 'Countdown cleared';
+                  }, 100);
+                },100);
+                </script>""").encode())
+            return
         if self.path == "/launcher":
             self.wfile.write(b'<iframe style="border:none" src="/tiles"></iframe>')
             return
@@ -133,6 +150,11 @@ def exercise(window, url):
         window.vault.request()
         denied.assert_called_once()
     print("PASS HTTP vault refusal", flush=True)
+    events.clear()
+    assert EXT_CLEANUP in window.bridge.reply("style https://ext.to/")
+    assert EXT_CLEANUP not in window.bridge.reply("style https://www.google.com/")
+    view.setUrl(QUrl(url + "countdown"))
+    wait("ad countdown hidden, normal controls intact", lambda: window.tabs.tabText(0) == "Countdown cleared", 5)
     events.clear()
     view.setUrl(QUrl(url + "launcher"))
     wait("launcher loaded", lambda: 200 in events)

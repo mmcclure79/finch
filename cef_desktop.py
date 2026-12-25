@@ -36,6 +36,47 @@ ext.to##a[href*="://record.betonlineaffiliates.ag/"]
 """
 
 
+# A blocked creative can leave a countdown and a click-catching shell.
+# Match only explicit ad labels, never click the site-provided control.
+EXT_CLEANUP = r"""
+;(()=>{
+  if (location.hostname !== 'ext.to' || window !== window.top) return;
+  const label = /^[×✕✖\s]*close\s+(?:this\s+)?ad(?:vertisement)?(?:\s*(?:in\s*)?[(\[]?\d+\s*(?:s|seconds?)?[)\]]?)?[×✕✖\s]*$/i;
+  function inspect(node) {
+    let e = node.nodeType === 1 ? node : node.parentElement;
+    if (!e || !e.isConnected || e.matches('html,body,input,select,textarea') || e.closest('form,nav,header,[contenteditable],textarea,script,style')) return;
+    if (![e.getAttribute('aria-label'), e.title, e.childElementCount < 4 && e.textContent]
+          .some(v => v && label.test(v))) return;
+    let target = e.closest('button,a,[role="button"]') || e;
+    if (target.querySelector('form,input,nav,main,article,textarea,[contenteditable]')) return;
+    for (let p = target; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      if (p.matches('main,article,dialog,[role="dialog"]') ||
+          p.querySelector('form,input,nav,main,article,textarea,[contenteditable]')) break;
+      if (getComputedStyle(p).position === 'fixed' && label.test(p.textContent)) {
+        target = p;
+        break;
+      }
+    }
+    if (!target.matches('html,body,main,article,dialog,[role="dialog"]'))
+      target.style.setProperty('display','none','important');
+  }
+  function scan(node) {
+    inspect(node);
+    if (node.nodeType === 1)
+      node.querySelectorAll('button,a,span,div,[role="button"],[aria-label],[title]').forEach(inspect);
+  }
+  new MutationObserver(records => {
+    for (const r of records) {
+      if (r.type === 'childList') r.addedNodes.forEach(scan);
+      else inspect(r.target);
+    }
+  }).observe(document.documentElement,{subtree:true,childList:true,characterData:true,
+                                      attributeFilter:['aria-label','title']});
+  scan(document.body);
+})();
+"""
+
+
 class Guard(QObject):
     hit = pyqtSignal(str)
 
@@ -111,9 +152,10 @@ class Bridge(QObject):
         if message.startswith("style ") and not self.vault:
             selectors = self.guard.rules.selectors(message[6:])
             safe = json.dumps([s for s in selectors if not set("{}").intersection(s)])
+            cleanup = EXT_CLEANUP if urlsplit(message[6:]).hostname == "ext.to" else ""
             return ("(()=>{const s=document.createElement('style');s.textContent=" +
                     safe + ".map(x=>x+'{display:none!important}').join('\\n');"
-                    "document.documentElement.appendChild(s)})()")
+                    "document.documentElement.appendChild(s)})()" + cleanup)
         return "deny"
 
     def serve(self):
