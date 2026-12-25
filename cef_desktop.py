@@ -42,11 +42,38 @@ EXT_CLEANUP = r"""
 ;(()=>{
   if (location.hostname !== 'ext.to' || window !== window.top) return;
   const label = /^[×✕✖\s]*close\s+(?:this\s+)?ad(?:vertisement)?(?:\s*(?:in\s*)?[(\[]?\d+\s*(?:s|seconds?)?[)\]]?)?[×✕✖\s]*$/i;
+  // The interstitial can insert either control last or change a timer
+  // in place. Require both labels inside the same positioned overlay.
+  const visit = /^go\s+to\s+website$/i;
+  const skip = /^skip\s+ad(?:vertisement)?(?:\s*(?:in\s*)?[(\[]?\d+\s*(?:s|seconds?)?[)\]]?)?$/i;
+  const protectedUI = 'main,article,form,input,nav,textarea,[contenteditable],dialog,[role="dialog"]';
+  function hideInterstitial(e) {
+    for (let p = e; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      if (p.matches(protectedUI) || p.querySelector(protectedUI)) break;
+      if (!['fixed','absolute'].includes(getComputedStyle(p).position)) continue;
+      const box = p.getBoundingClientRect();
+      if (box.width < innerWidth * .8 || box.height < innerHeight * .8) continue;
+      let hasVisit = false, hasSkip = false;
+      for (const item of p.querySelectorAll('*')) {
+        for (const text of [item.getAttribute('aria-label'), item.title, item.textContent]) {
+          if (!text) continue;
+          hasVisit ||= visit.test(text.trim());
+          hasSkip ||= skip.test(text.trim());
+        }
+        if (hasVisit && hasSkip) {
+          p.style.setProperty('display','none','important');
+          return;
+        }
+      }
+    }
+  }
   function inspect(node) {
     let e = node.nodeType === 1 ? node : node.parentElement;
     if (!e || !e.isConnected || e.matches('html,body,input,select,textarea') || e.closest('form,nav,header,[contenteditable],textarea,script,style')) return;
-    if (![e.getAttribute('aria-label'), e.title, e.childElementCount < 4 && e.textContent]
-          .some(v => v && label.test(v))) return;
+    const texts = [e.getAttribute('aria-label'), e.title, e.childElementCount < 4 && e.textContent];
+    if (texts.some(v => v && (skip.test(v.trim()) || visit.test(v.trim()))))
+      return hideInterstitial(e);
+    if (!texts.some(v => v && label.test(v))) return;
     let target = e.closest('button,a,[role="button"]') || e;
     if (target.querySelector('form,input,nav,main,article,textarea,[contenteditable]')) return;
     for (let p = target; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {

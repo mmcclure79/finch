@@ -51,14 +51,28 @@ class Page(BaseHTTPRequestHandler):
             script = EXT_CLEANUP.replace("location.hostname !== 'ext.to'", "location.hostname !== '127.0.0.1'")
             self.wfile.write(("""
                 <button id="normal">Close</button><input id="searchbox">
+                <a id="ordinary">Go to website</a>
                 <div id="shell" style="position:fixed;inset:0"><button id="timer">3</button></div>
                 <script>""" + script + """
                 setTimeout(() => {
                   document.getElementById('timer').firstChild.data = 'Close Ad';
+                  const layer = document.createElement('div');
+                  layer.style.cssText = 'position:fixed;inset:0;background:#000c;z-index:9999';
+                  layer.innerHTML = '<a>Go to website</a><button style="float:right"><span>3</span></button>';
+                  document.body.appendChild(layer);
+                  const search = document.getElementById('searchbox');
+                  const rect = search.getBoundingClientRect();
+                  const hit = () => document.elementFromPoint(rect.left+5,rect.top+5);
+                  let covered = false;
+                  setTimeout(() => {
+                    covered = layer.contains(hit());
+                    layer.querySelector('span').firstChild.data = 'Skip ad';
+                  }, 30);
                   setTimeout(() => {
                     if (!document.getElementById('shell').offsetWidth &&
                          document.getElementById('normal').offsetWidth &&
-                         document.getElementById('searchbox').offsetWidth)
+                         document.getElementById('ordinary').offsetWidth &&
+                         covered && !layer.offsetWidth && hit() === search)
                       document.title = 'Countdown cleared';
                   }, 100);
                 },100);
