@@ -131,6 +131,20 @@ def exercise(window, url):
     for host in ("record.betonlineaffiliates.ag", "record.revenuenetwork.com", "new.example"):
         assert policy.blocked(host, "https://" + host + "/", "https://ext.to/", "popup")
     assert policy.blocked("iqnhfudzyligc.site", "https://iqnhfudzyligc.site/", "https://ext.to/", "xmlhttprequest")
+    for host in ("qulvebgvteimi.site", "bqjngtezslave.space", "ledqodgbcnrvc.site"):
+        target = "https://" + host + "/abc"
+        for kind in ("xmlhttprequest", "script", "subdocument", "popup"):
+            assert policy.blocked(host, target, "https://example.org/", kind), (host, kind)
+        assert not policy.blocked(host, target, target, "xmlhttprequest")
+    fresh = "abcdefghijklm.site"
+    assert policy.blocked(fresh, "https://" + fresh + "/123", "https://ext.to/", "xmlhttprequest")
+    assert not policy.blocked(fresh, "https://" + fresh + "/123", "https://example.org/", "xmlhttprequest")
+    for host in ("record.betonlineaffiliates.ag", "record.revenuenetwork.com"):
+        assert policy.blocked(host, "https://" + host + "/", "https://example.org/", "popup")
+    assert not policy.blocked(fresh, "https://" + fresh + "/icon.png", "https://ext.to/", "image")
+    assert not policy.blocked("challenges.cloudflare.com", "https://challenges.cloudflare.com/",
+                              "https://ext.to/", "xmlhttprequest")
+    assert not policy.blocked("ext.to", "https://ext.to/search/", "https://ext.to/", "xmlhttprequest")
     assert not policy.blocked("ext.to", "https://ext.to/search/", "https://ext.to/", "popup")
     assert not policy.blocked("drive.google.com", "https://drive.google.com/", "https://www.google.com/", "popup")
     window.guard.rules.block.add("blocked.invalid")

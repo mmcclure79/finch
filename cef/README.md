@@ -25,9 +25,16 @@ popups, vault popups, downloads and web permissions are denied. Only HTTP and HT
 
 On ext.to, clicks in the search field can launch unrelated affiliate sites.
 The desktop policy blocks third-party popup tabs from that site, including
-legitimate external new-tab links, and filters observed ad endpoints. This
-does not disable first-party navigation. Filter rules are applied at startup
-and reload without editing existing profile files.
+legitimate external new-tab links. The site also places hidden links to
+rotating hosts and issues background requests to them. Finch filters
+third-party scripts, frames, fetches and popup requests to four observed
+hosts across sites, plus third-party popups to two affiliate endpoints.
+Only on ext.to, a fallback rule filters third-party HTTPS fetches to
+13-letter hostnames under .site or .space. This heuristic could block
+an unrelated fetch matching the same pattern. It leaves first-party
+search requests alone. The rules load on startup and filter reload without
+editing existing profile files. They do not read search text or intercept
+mouse events.
 
 Passwords requires an explicit click on a top-level HTTPS page. An isolated
 world checks for a visible editable password input and reports a boolean.

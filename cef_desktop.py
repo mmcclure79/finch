@@ -24,8 +24,22 @@ DATA = ROOT / "runtime/Finch Data"
 
 # Applied alongside the user's filters on startup and reload. The search
 # input on ext.to can trigger a different affiliate domain on each click.
-SITE_FILTERS = """
+SITE_FILTERS = r"""
 *$popup,third-party,domain=ext.to
+! Rotating loader endpoints. Match observed hosts on other sites only for
+! third-party script, fetch, frame and popup traffic. Keep the naming
+! heuristic restricted to ext.to, where new hosts rotate between sessions.
+||iqnhfudzyligc.site^$third-party,script,xmlhttprequest,subdocument
+||iqnhfudzyligc.site^$third-party,popup
+||qulvebgvteimi.site^$third-party,script,xmlhttprequest,subdocument
+||qulvebgvteimi.site^$third-party,popup
+||ledqodgbcnrvc.site^$third-party,script,xmlhttprequest,subdocument
+||ledqodgbcnrvc.site^$third-party,popup
+||bqjngtezslave.space^$third-party,script,xmlhttprequest,subdocument
+||bqjngtezslave.space^$third-party,popup
+/^https:\/\/[a-z]{13}\.(site|space)\//$xmlhttprequest,third-party,domain=ext.to
+||record.betonlineaffiliates.ag^$popup,third-party
+||record.revenuenetwork.com^$popup,third-party
 ||iqnhfudzyligc.site^$domain=ext.to
 ||revenuenetwork.com^$domain=ext.to
 ||betonlineaffiliates.ag^$domain=ext.to
