@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from rules import Rules, ROOT
 
 LOGIN = "https://www.twitch.tv/login"
+LIVE = "https://www.twitch.tv/directory/all"
 TYPES = "document subdocument stylesheet script image font other object media script script other image xmlhttprequest ping script".split()
 
 
@@ -41,7 +42,10 @@ def passed(label, stats):
 def run(mode):
     offline = mode == "media"
     policy = Rules()
-    url = media() if offline else LOGIN
+    live = mode == "live"
+    url = media() if offline else LIVE if live else LOGIN
+    playlists = segments = 0
+    verified = False
     result = None
     loaded = False
     private = False
@@ -75,17 +79,32 @@ def run(mode):
                         _, kind, target = msg.split(" ", 2)
                         typ = TYPES[int(kind)] if int(kind) < len(TYPES) else "other"
                         host = urlsplit(target).hostname
-                        if host and not policy.blocked(host, target, LOGIN, typ):
+                        if host and not policy.blocked(host, target, url, typ):
                             reply = "allow"
                         else:
                             blocked += 1
                     elif msg == "cosmetics" and not offline:
-                        selectors = json.dumps([s for s in policy.selectors(LOGIN) if not set('{}').intersection(s)])
+                        selectors = json.dumps([s for s in policy.selectors(url) if not set('{}').intersection(s)])
                         reply = ("(()=>{const s=document.createElement('style');s.textContent=" +
                                  selectors + ".map(x=>x+'{display:none!important}').join('\\n');document.documentElement.appendChild(s)})()")
+                    elif live and msg == "probe":
+                        reply = (ROOT / "cef/live.js").read_text(encoding="utf-8")
+                    elif live and msg == "playlist":
+                        playlists += 1
+                    elif live and msg == "segment":
+                        segments += 1
+                    elif live and msg.startswith("FinchLive:"):
+                        fields = msg.partition(":")[2].split(",")
+                        if len(fields) == 6 and all(x.isdecimal() for x in fields):
+                            ms, frames, audio, samples, muted, ad = map(int, fields)
+                            print("Live ms, frames, audio bytes, non-silent samples, muted, ad:",
+                                  ms, frames, audio, samples, muted, ad, flush=True)
+                            if ms >= 15000 and frames >= 150 and audio and samples and not ad:
+                                verified = True
+                                reply = "done"
                     elif msg == "loaded":
                         loaded = True
-                        print("Twitch page loaded. Close the window after testing.", flush=True)
+                        print("Choose a live channel." if live else "Twitch page loaded. Close the window after testing.", flush=True)
                     elif msg.startswith("status "):
                         print("Twitch authentication HTTP", int(msg.split()[1]), flush=True)
                     elif offline and msg.startswith("FinchResult:"):
@@ -105,6 +124,10 @@ def run(mode):
                     proc.wait(timeout=10)
                 timeout.cancel()
         print("CEF exit", proc.returncode, "blocked", blocked)
+        if live:
+            print("Playlist responses", playlists, "media responses", segments)
+            if not verified:
+                return 1
         if proc.returncode or not private or (not offline and not loaded) or (offline and not result):
             return 2
         return int(offline and not all(result))
@@ -112,5 +135,5 @@ def run(mode):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["media", "twitch"])
+    parser.add_argument("mode", choices=["media", "twitch", "live"])
     raise SystemExit(run(parser.parse_args().mode))

@@ -9,6 +9,7 @@
 // Only the browser process talks to the local Rules instance. No HTTP bridge,
 // debugging port, request bodies, headers or JavaScript bindings.
 namespace {
+constexpr char kLive[] = "https://www.twitch.tv/directory/all";
 std::mutex channel;
 bool Transfer(HANDLE pipe, char* data, DWORD left, bool send) {
   while (left) {
@@ -39,7 +40,7 @@ class Finch final : public CefClient, public CefLifeSpanHandler,
                     public CefResourceRequestHandler, public CefDisplayHandler,
                     public CefDownloadHandler, public CefLoadHandler, public CefPermissionHandler {
  public:
-  explicit Finch(bool offline) : offline_(offline) {}
+  Finch(bool offline, bool live) : offline_(offline), live_(live) {}
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
   CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
@@ -86,7 +87,13 @@ class Finch final : public CefClient, public CefLifeSpanHandler,
   }
   bool OnResourceResponse(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
       CefRefPtr<CefRequest> request, CefRefPtr<CefResponse> response) override {
-    if (request->GetURL().ToString().starts_with("https://passport.twitch.tv/"))
+    if (live_ && response->GetStatus() == 200) {
+      auto mime = response->GetMimeType().ToString();
+      if (mime == "application/vnd.apple.mpegurl" || mime == "application/x-mpegurl")
+        Ask("playlist");
+      if (mime == "video/mp2t" || mime == "video/mp4") Ask("segment");
+    }
+    if (!live_ && request->GetURL().ToString().starts_with("https://passport.twitch.tv/"))
       Ask("status " + std::to_string(response->GetStatus()));
     return false;
   }
@@ -96,9 +103,18 @@ class Finch final : public CefClient, public CefLifeSpanHandler,
       const auto code = Ask("cosmetics");
       if (!code.empty()) frame->ExecuteJavaScript(code, "", 0);
       Ask("loaded");
+      if (live_ && !frame->GetURL().ToString().starts_with("https://www.twitch.tv/login"))
+        frame->ExecuteJavaScript(Ask("probe"), "", 0);
     }
   }
   void OnTitleChange(CefRefPtr<CefBrowser> browser, const CefString& title) override {
+    if (live_) {
+      const auto message = title.ToString();
+      if (message.starts_with("FinchLive:") && message.size() < 128 &&
+          message.find_first_not_of("0123456789,", 10) == std::string::npos &&
+          Ask(message) == "done") browser->GetHost()->CloseBrowser(true);
+      return;
+    }
     if (!offline_) return;
     auto value = title.ToString();
     if (value.starts_with("FinchResult:") && value.size() < 256) {
@@ -109,6 +125,7 @@ class Finch final : public CefClient, public CefLifeSpanHandler,
   void OnBeforeClose(CefRefPtr<CefBrowser>) override { CefQuitMessageLoop(); }
  private:
   const bool offline_;
+  const bool live_;
   IMPLEMENT_REFCOUNTING(Finch);
 };
 
@@ -118,11 +135,11 @@ class App final : public CefApp, public CefBrowserProcessHandler {
   void OnContextInitialized() override {
     auto url = Ask("start");
     bool offline = url.starts_with("data:text/html;base64,");
-    if (!offline && url != "https://www.twitch.tv/login") {
+    if (!offline && url != kLive && url != "https://www.twitch.tv/login") {
       CefQuitMessageLoop();
       return;
     }
-    CefRefPtr<Finch> client(new Finch(offline));
+    CefRefPtr<Finch> client(new Finch(offline, url == kLive));
     CefRequestContextSettings options;
     auto ctx = CefRequestContext::CreateContext(options, client);
     if (!ctx || !ctx->GetCachePath().empty() || Ask("private") != "ready") {

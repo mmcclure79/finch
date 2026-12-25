@@ -1,7 +1,7 @@
 # Finch CEF experiment for Windows x64
 
 This is a limited compatibility test. Keep the Qt build for everyday use.
-The two test modes share no profile with Qt. Never enter passwords or codes.
+The tests share no profile with Qt. Never share passwords or codes with a tester.
 The prototype has no vault, Feathers, bookmark management, general navigation,
 installer or updater. No identity data is migrated.
 
@@ -112,5 +112,35 @@ RID 0. The deployed libcef.dll matched the local build by SHA-256.
 | MSE HE-AAC v2 | 2176 | 9307 | 98157 | Audio only |
 | MSE H.264/AAC | 1023 | 9298 | 47447 | 15 |
 
-All clips ended. These results cover local browser decoding only. Twitch
-authentication and live streams were not re-tested with this build.
+All clips ended. These results cover local browser decoding only.
+
+## Twitch test with integrated codecs
+
+Run the following commands separately. Each starts a fresh temporary session
+with the same network filters, sandbox and permission restrictions.
+
+    cef\codecs.cmd twitch
+    cef\codecs.cmd live
+
+The first opens the Twitch login page. Only the account owner should interact
+with the form. The prototype is unsigned and has no general address bar or
+vault. Stop at the password prompt for routine compatibility checks. HTTP
+statuses alone cannot prove authentication. Close the window before starting
+the signed-out playback trial.
+
+The second opens the public Twitch directory. Choose a live stream, start
+playback and enable player sound if desired. The separate live probe counts
+presented video frames, decoded audio bytes and non-silent samples in memory.
+It uses the page title for numeric results. No screen or system audio recording
+is required. The three-minute timeout is a safety limit. The probe is a
+diagnostic for this website, not a trusted verification of arbitrary content.
+Confirm the stream and speaker output manually. The ad label is a heuristic.
+
+In the Windows x64 trial with CEF 158.0.7 the account owner confirmed a password
+prompt without a warning and successful sign-in despite HTTP 400 and 200
+responses from the authentication host. The session blocked 12 requests.
+The first channel was offline. In a fresh session a user-selected live stream
+played for 16,016 ms with 958 frame callbacks, 261,679 decoded audio bytes
+and 763,083 non-silent samples. The user confirmed moving video and audible
+sound. The session blocked 16 requests. Signed-in streaming, session persistence
+and other websites were not tested.
