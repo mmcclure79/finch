@@ -2,11 +2,11 @@
 import argparse
 import base64
 import json
+import os
 import struct
 import subprocess
 import tempfile
 import threading
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from rules import Rules, ROOT
@@ -15,10 +15,27 @@ LOGIN = "https://www.twitch.tv/login"
 TYPES = "document subdocument stylesheet script image font other object media script script other image xmlhttprequest ping script".split()
 
 
+LABELS = ("WebM VP9/Opus", "MP4 H.264/AAC", "MSE HE-AAC v2", "MSE H.264/AAC")
+
+
 def media():
-    from media_check import PAGE
-    html = PAGE.replace("window.results = values", "document.title = 'FinchResult:' + JSON.stringify(values)")
+    from media_samples import WEBM, MP4, HE_AAC, AVC_STREAM
+    clips = [
+        ("video/webm", WEBM, False),
+        ("video/mp4", MP4, False),
+        ('video/mp4; codecs="mp4a.40.29"', HE_AAC, True),
+        ('video/mp4; codecs="avc1.42C00A, mp4a.40.2"', AVC_STREAM, False),
+    ]
+    template = (ROOT / "cef/media.html").read_text(encoding="utf-8")
+    html = template.replace("FINCH_FIXTURES", json.dumps(clips))
     return "data:text/html;base64," + base64.b64encode(html.encode()).decode()
+
+
+def passed(label, stats):
+    status, ms, audio_bytes, samples, frames = stats
+    audio_only = label == "MSE HE-AAC v2"
+    return (status == "Ended" and ms >= (1900 if audio_only else 950)
+            and audio_bytes > 0 and samples > 0 and (audio_only or frames >= 15))
 
 
 def run(mode):
@@ -27,9 +44,13 @@ def run(mode):
     url = media() if offline else LOGIN
     result = None
     loaded = False
+    private = False
     blocked = 0
     with tempfile.TemporaryDirectory(prefix="FinchCEF-") as root:
-        exe = ROOT / "build/Release/FinchCEF.exe"
+        variant = os.environ.get("FINCH_CEF_VARIANT", "stock")
+        output = {"stock": "build", "codecs": "build/codecs"}[variant]
+        exe = ROOT / output / "Release/FinchCEF.exe"
+        print("Testing", exe, flush=True)
         with subprocess.Popen([exe], cwd=exe.parent, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
             timeout = threading.Timer(35 if offline else 180, proc.kill)
@@ -44,6 +65,7 @@ def run(mode):
                     if msg == "root":
                         reply = root
                     elif msg == "private":
+                        private = True
                         print("In-memory CEF request context", flush=True)
                         reply = "ready"
                     elif msg == "start":
@@ -67,10 +89,14 @@ def run(mode):
                     elif msg.startswith("status "):
                         print("Twitch authentication HTTP", int(msg.split()[1]), flush=True)
                     elif offline and msg.startswith("FinchResult:"):
-                        result = json.loads(msg.partition(":")[2])
-                        from media_check import LABELS
-                        for label, status in zip(LABELS, result, strict=True):
-                            print(label, status, flush=True)
+                        rows = json.loads(msg.partition(":")[2])
+                        result = []
+                        for label, stats in zip(LABELS, rows, strict=True):
+                            ok = passed(label, stats)
+                            result.append(ok)
+                            print(label, "PASS" if ok else "FAIL", stats[0],
+                                  "%d ms, %d audio bytes, %d non-silent samples, %d frames"
+                                  % tuple(stats[1:]), flush=True)
                     data = reply.encode()
                     proc.stdin.write(struct.pack("<I", len(data)) + data)
                     proc.stdin.flush()
@@ -79,9 +105,9 @@ def run(mode):
                     proc.wait(timeout=10)
                 timeout.cancel()
         print("CEF exit", proc.returncode, "blocked", blocked)
-        if proc.returncode or (not offline and not loaded) or (offline and not result):
+        if proc.returncode or not private or (not offline and not loaded) or (offline and not result):
             return 2
-        return int(offline and result != ["Passed"] * 4)
+        return int(offline and not all(result))
 
 
 if __name__ == "__main__":

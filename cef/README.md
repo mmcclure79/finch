@@ -15,8 +15,8 @@ Unpack the archive next to the checkout as cef158 with CMakeLists.txt at its roo
 Use MSVC 2022 x64 with ATL and the Windows SDK, CMake and Ninja on PATH.
 Set FINCH_PYTHON to a Python 3.12 interpreter with the repository requirements.
 The default paths in the commands use the existing Finch build tools.
-PyQt is used only to import the shared local HTML fixture in the Python process.
-The separate browser process renders and decodes using libcef.
+The CEF trial imports the same synthetic samples as Qt from media_samples.py.
+Its separate browser process renders and decodes using libcef.
 
     cef\build.cmd
     cef\trial.cmd sandbox
@@ -26,9 +26,49 @@ The separate browser process renders and decodes using libcef.
 The launcher runs the CEF bootstrap and the Finch policy service together.
 Launching the EXE directly is unsupported. Build output, SDK and logs stay local.
 A media exit of 1 means at least one clip failed, 2 means the run was incomplete.
-The sandbox check reports the media exit separately. The Twitch command only
+The sandbox check also requires a passing playback run. The Twitch command only
 indicates whether the page loaded and the window closed normally. Observe the
 result of Continue manually and close the window within three minutes.
+
+## Integrated codecs on Windows x64
+
+Start with a separate, short source path. Follow the
+[CEF 8127 build instructions](https://github.com/chromiumembedded/cef/blob/8127/docs/branches_and_building.md).
+The test used CEF commit 89004482e7003e635a6178275ac8c294c1512103,
+Chromium 158.0.8127.108 and the depot_tools revision named in
+CHROMIUM_BUILD_COMPATIBILITY.txt. Chromium was compiled with the VS 2026
+Build Tools, ATL/MFC, SDK 28000 and Debugging Tools for Windows.
+The host wrapper uses the VS 2022 compiler as in the stock experiment.
+
+Before generating the CEF projects, set these variables in the build shell.
+Use the upstream hooks and patches, including the matching PGO profiles.
+
+    set DEPOT_TOOLS_WIN_TOOLCHAIN=0
+    set GN_OUT_CONFIGS=Release_GN_x64
+    set GN_DEFINES=is_official_build=true proprietary_codecs=true ffmpeg_branding=Chrome symbol_level=0
+
+From chromium\src after generation, build the runtime and both bootstrap
+targets. Use a new output directory for each SDK.
+
+    autoninja -C out\Release_GN_x64 -j 10 cefclient bootstrap bootstrapc
+    cd cef\tools
+    python3 make_distrib.py --ninja-build --x64-build --minimal --allow-partial --no-symbols --no-archive --output-dir=C:\Finch\w\dist
+
+From the Finch checkout, point FINCH_CEF_SDK at the extracted distribution
+containing include, Release and Resources. The host builds into build\codecs.
+The codec launcher selects that directory explicitly and never falls back to stock.
+
+    set "FINCH_CEF_SDK=C:\Finch\w\dist\cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_windows64_minimal"
+    cef\build.cmd
+    cef\codecs.cmd sandbox
+    cef\codecs.cmd media
+
+The offline page captures only the synthetic elements' audio tracks and
+counts non-silent PCM samples. Video callbacks count frames sent for presentation.
+Each clip must end, meet its time threshold and produce decoded audio bytes
+and non-silent samples. Each video must present at least 15 frames.
+No microphone or system audio capture is used. These checks do not exercise
+physical speakers or DRM. Review codec distribution rights before redistribution.
 
 ## Isolation and limits
 
@@ -46,7 +86,7 @@ counts and HTTP statuses for the authentication host. It does not print URLs,
 headers, form values, cookies or response bodies. No browser identity override.
 These checks do not establish complete privacy or security parity with Qt.
 
-## Observations
+## Stock CEF observations
 
 On Windows 11, the observed renderer integrity RID was 0. The private context
 reported an empty cache path. The tester reported reaching a password prompt
@@ -57,4 +97,20 @@ The same muted clips used in Qt required elapsed playback, decoded audio bytes
 and video frames where applicable. WebM VP9/Opus passed. MP4 H.264/AAC,
 HE-AAC v2 via Media Source Extensions and fragmented H.264/AAC via Media
 Source Extensions were unsupported. No fallback player or external codec was
-used. Resolve these failures before considering a migration.
+used.
+
+## Local codec build observations
+
+Two fresh private runs on Windows 11 produced the same results. The browser
+reported an in-memory request context and each observed renderer had integrity
+RID 0. The deployed libcef.dll matched the local build by SHA-256.
+
+| Clip | Elapsed ms | Decoded audio bytes | Non-silent samples in channel 1 | Presented frames |
+| --- | ---: | ---: | ---: | ---: |
+| WebM VP9/Opus | 1008 | 9153 | 47013 | 15 |
+| MP4 H.264/AAC | 1000 | 8983 | 43203 | 15 |
+| MSE HE-AAC v2 | 2176 | 9307 | 98157 | Audio only |
+| MSE H.264/AAC | 1023 | 9298 | 47447 | 15 |
+
+All clips ended. These results cover local browser decoding only. Twitch
+authentication and live streams were not re-tested with this build.

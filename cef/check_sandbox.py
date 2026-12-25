@@ -1,5 +1,6 @@
 """Check the integrity level of FinchCEF's own local test renderer on Windows."""
 import ctypes as c
+import os
 from ctypes import wintypes as w
 from pathlib import Path
 import subprocess
@@ -42,7 +43,8 @@ if __name__ == '__main__':
     root = Path(__file__).resolve().parents[1]
     proc = subprocess.Popen([sys.executable, root / 'cef_trial.py', 'media'], cwd=root)
     try:
-        query = """$app=(Resolve-Path build/Release/FinchCEF.exe).Path
+        directory = {"stock": "build", "codecs": "build/codecs"}[os.getenv("FINCH_CEF_VARIANT", "stock")]
+        query = """$app=(Resolve-Path OUTPUT/Release/FinchCEF.exe).Path
         for ($i=0;$i -lt 25;$i++) {
           $all=Get-CimInstance Win32_Process -Filter "Name='FinchCEF.exe'" | Where-Object ExecutablePath -eq $app
           $python=Get-CimInstance Win32_Process -Filter "ParentProcessId=PARENT AND Name='python.exe'"
@@ -59,10 +61,13 @@ if __name__ == '__main__':
         }
         exit 1"""
         pids = subprocess.check_output(['powershell.exe','-NoProfile','-Command',
-                                        query.replace('PARENT', str(proc.pid))], cwd=root, text=True)
+                                        query.replace('PARENT', str(proc.pid)).replace('OUTPUT', directory)],
+                                       cwd=root, text=True)
         if not pids.strip():
             raise RuntimeError('No renderer observed')
         for pid in pids.split():
             check(int(pid))
     finally:
-        print('Playback diagnostic exit', proc.wait(timeout=45))
+        code = proc.wait(timeout=45)
+        print('Playback diagnostic exit', code)
+    raise SystemExit(code)

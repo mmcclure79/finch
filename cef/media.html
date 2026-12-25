@@ -1,0 +1,89 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob: data:; script-src 'unsafe-inline'">
+<title>Finch local media checks</title>
+<script>
+async function measureAudio(video, stats) {
+  // Only the synthetic element's stream is inspected. No system or microphone access.
+  const stream = video.captureStream();
+  const [track] = stream.getAudioTracks();
+  if (!track) return;
+  const reader = new MediaStreamTrackProcessor({track}).readable.getReader();
+  try {
+    while (!video.ended && !video.error) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      try {
+        const samples = new Float32Array(value.numberOfFrames);
+        value.copyTo(samples, {planeIndex: 0, format: 'f32-planar'});
+        for (const sample of samples) {
+          if (Math.abs(sample) > 0.0001) stats.samples++;
+        }
+      } finally {
+        value.close();
+      }
+    }
+  } finally {
+    reader.cancel();
+    stream.getTracks().forEach(t => t.stop());
+  }
+}
+
+async function check([mime, data, audioOnly]) {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.width = 160;
+  document.body.append(video);
+  const stats = {samples: 0, frames: 0};
+  let timer;
+  let objectURL;
+  try {
+    return await new Promise(resolve => {
+      const finish = status => resolve([status, Math.round(video.currentTime * 1000),
+        video.webkitAudioDecodedByteCount || 0, stats.samples, stats.frames]);
+      timer = setTimeout(() => finish('Timeout'), 12000);
+      video.onerror = () => finish(video.error.code === 4 ? 'Unsupported' : 'Decode error');
+      video.onended = () => finish('Ended');
+      video.onplaying = () => {
+        video.onplaying = null;
+        measureAudio(video, stats).catch(() => {stats.samples = -1;});
+      };
+      if (!audioOnly) {
+        video.requestVideoFrameCallback(function shown() {
+          stats.frames++;
+          if (!video.ended) video.requestVideoFrameCallback(shown);
+        });
+      }
+      const play = () => video.play().catch(err => finish(err.name));
+      if (!mime.includes(';')) {
+        video.src = 'data:' + mime + ';base64,' + data;
+        play();
+        return;
+      }
+      const source = new MediaSource();
+      source.onsourceopen = () => {
+        try {
+          const buf = source.addSourceBuffer(mime);
+          buf.onerror = () => finish('Stream error');
+          buf.onupdateend = () => { source.endOfStream(); play(); };
+          buf.appendBuffer(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
+        } catch (err) {
+          finish(err.name === 'NotSupportedError' ? 'Unsupported' : err.name);
+        }
+      };
+      objectURL = URL.createObjectURL(source);
+      video.src = objectURL;
+    });
+  } finally {
+    clearTimeout(timer);
+    if (objectURL) URL.revokeObjectURL(objectURL);
+    video.remove();
+  }
+}
+</script>
+<body>
+<script>
+Promise.all(FINCH_FIXTURES.map(check)).then(results => {
+  document.title = 'FinchResult:' + JSON.stringify(results);
+});
+</script>
