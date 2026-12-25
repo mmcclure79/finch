@@ -1,4 +1,8 @@
-# Finch 0.7
+# Legacy Qt deployment
+
+These directions describe the Qt packages. The [CEF development build](cef/README.md) uses a separate data directory and does not include an installer.
+
+## Finch 0.7
 
 Choose Run portable to keep Finch Data next to the launcher or application. Keep that folder with the program when moving devices. The Windows EXE unpacks a temporary runtime on each portable launch. Allow about 700 MiB of temporary space plus space for any local installation. Run only a trusted copy in a writable folder.
 

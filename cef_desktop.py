@@ -1,4 +1,4 @@
-"""Windows CEF prototype using Finch's existing Qt Widgets shell."""
+"""Windows CEF development browser using Finch's existing Qt Widgets shell."""
 import itertools
 import json
 import queue
@@ -339,8 +339,9 @@ class CefView(QWidget):
             if self.pending:
                 self.send("go " + self.pending)
                 self.pending = None
-        elif name == "fieldblocked":
-            owner.record("Unrequested navigation from text field")
+        elif name in ("fieldblocked", "surfaceblocked", "overlayblocked", "linkblocked"):
+            owner.record({"fieldblocked": "Text field", "surfaceblocked": "Page background",
+                          "overlayblocked": "Invisible overlay", "linkblocked": "Unexpected external popup"}[name])
         elif name == "loading":
             self.loadStarted.emit()
             self.callback = None
@@ -395,7 +396,7 @@ class CefVault(Vault):
 
 class CefBrowser(Browser):
     vault_type = CefVault
-    version_label = "CEF prototype"
+    version_label = "CEF · development"
 
     def create_rules(self):
         return Rules(profile=self.data_dir, extra=SITE_FILTERS)

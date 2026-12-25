@@ -385,8 +385,19 @@ class Browser(QMainWindow):
 
 
 def main():
+    """Default Windows source entry point. No silent fallback on a missing host."""
+    if sys.platform == "win32" and "--qt" not in sys.argv[1:]:
+        if sys.argv[1:] == ["--check-playback"]:
+            from cef_trial import run
+            return run("media", variant="codecs")
+        from cef_desktop import main as start_cef
+        return start_cef()
+    return qt_main()
+
+
+def qt_main():
     app = QApplication(sys.argv[:1])
-    if sys.argv[1:] == ["--check-playback"]:
+    if [arg for arg in sys.argv[1:] if arg != "--qt"] == ["--check-playback"]:
         from media_check import run_check
         sys.exit(run_check(app))
     import deployment
@@ -408,4 +419,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

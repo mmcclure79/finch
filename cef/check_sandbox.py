@@ -1,6 +1,5 @@
 """Check the integrity level of FinchCEF's own local test renderer on Windows."""
 import ctypes as c
-import os
 from ctypes import wintypes as w
 from pathlib import Path
 import subprocess
@@ -39,35 +38,25 @@ def check(pid):
             kernel.CloseHandle(process)
 
 
+def verify_host(pid, exe):
+    query = """
+      $ErrorActionPreference='Stop'
+      $app=(Resolve-Path -LiteralPath 'HOST_PATH').Path
+      $children=Get-CimInstance Win32_Process -Filter "ParentProcessId=PARENT" |
+        Where-Object { $_.ExecutablePath -eq $app -and $_.CommandLine -match '--type=renderer' }
+      if (!$children) {exit 1}
+      if ($children.CommandLine -match '--no-sandbox|--disable-sandbox') {exit 2}
+      $children.ProcessId
+    """.replace("PARENT", str(pid)).replace("HOST_PATH", str(exe).replace("'", "''"))
+    pids = subprocess.check_output(['powershell.exe', '-NoProfile', '-Command', query],
+                                   text=True, timeout=12)
+    if not pids.strip():
+        raise RuntimeError('No renderer observed')
+    for child in pids.split():
+        check(int(child))
+
+
 if __name__ == '__main__':
-    root = Path(__file__).resolve().parents[1]
-    proc = subprocess.Popen([sys.executable, root / 'cef_trial.py', 'media'], cwd=root)
-    try:
-        directory = {"stock": "build", "codecs": "build/codecs"}[os.getenv("FINCH_CEF_VARIANT", "stock")]
-        query = """$app=(Resolve-Path OUTPUT/Release/FinchCEF.exe).Path
-        for ($i=0;$i -lt 25;$i++) {
-          $all=Get-CimInstance Win32_Process -Filter "Name='FinchCEF.exe'" | Where-Object ExecutablePath -eq $app
-          $python=Get-CimInstance Win32_Process -Filter "ParentProcessId=PARENT AND Name='python.exe'"
-          $browser=$all | Where-Object { $_.ParentProcessId -in @(PARENT,$python.ProcessId) }
-          if ($browser) {
-            $children=$all | Where-Object { $_.ParentProcessId -eq $browser.ProcessId -and $_.CommandLine -match '--type=renderer' }
-            if ($children) {
-              if ($children.CommandLine -match '--no-sandbox|--disable-sandbox') {exit 2}
-              $children.ProcessId
-              exit
-            }
-          }
-          Start-Sleep -Milliseconds 100
-        }
-        exit 1"""
-        pids = subprocess.check_output(['powershell.exe','-NoProfile','-Command',
-                                        query.replace('PARENT', str(proc.pid)).replace('OUTPUT', directory)],
-                                       cwd=root, text=True)
-        if not pids.strip():
-            raise RuntimeError('No renderer observed')
-        for pid in pids.split():
-            check(int(pid))
-    finally:
-        code = proc.wait(timeout=45)
-        print('Playback diagnostic exit', code)
-    raise SystemExit(code)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from cef_trial import run
+    raise SystemExit(run('media', check_host=verify_host))

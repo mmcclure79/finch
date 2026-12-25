@@ -1,17 +1,17 @@
-# Finch CEF experiment for Windows x64
+# Finch CEF development for Windows x64
 
-This is a limited compatibility test. Keep the Qt build for everyday use.
+CEF is the development engine for Finch. The Windows x64 source build is unsigned and has not had a production security review.
 The tests share no profile with Qt. Never share passwords or codes with a tester.
 The dedicated media and Twitch trials remain separate from the desktop UI.
 There is no installer, updater or automatic identity migration.
 
-## Desktop prototype
+## Windows desktop
 
 Build the codec-enabled host below, then run `cef\desktop.cmd` on Windows x64.
 Set FINCH_PYTHON to the Python interpreter with Finch's dependencies if the
 default development environment is unavailable. Keep the launcher open.
 Desktop uses Qt Widgets for the shell and CEF for web content. The shared
-Python modules still require the Qt WebEngine imports. The prototype has
+Python modules still require the Qt WebEngine imports. The development build has
 its own settings, filter files and optional encrypted startup Feather under
 `runtime/Finch Data`. Bookmarks are session-only unless exported. Use the
 Feather menu to import selected entries. Review URL paths and exceptions.
@@ -23,25 +23,33 @@ listener or page-to-native scripting interface is enabled. User-initiated HTTP(S
 popup rules and opened as independent Finch tabs without an opener. Automatic
 popups, vault popups, downloads and web permissions are denied. Only HTTP and HTTPS browsing is supported.
 
-### Text-field click protection
+### Click protection
 
 Normal desktop tabs install a passive pointer listener at renderer context
-creation. A trusted primary press on a text input, textarea, editable region
-or textbox sends a restriction signal to that tab. For 1.2 seconds Finch
-rejects popup requests and link-style top-level navigations, including
-same-origin ones. The next trusted press outside the field in the same
-frame ends the restriction early. Explicit navigation, form submissions,
-history and redirects retain the existing navigation checks. A legitimate
-field that opens a separate picker window can also trigger this rule.
+creation. After a trusted primary press, a restriction can apply for up to
+1.2 seconds. A new press in the same frame updates the classification.
+
+- Text fields and near-invisible, positioned targets covering most of the
+  viewport suppress popup requests and link-style top-level navigation.
+- Ordinary content suppresses popups and cross-origin link navigation.
+  Same-origin cards can still navigate within the tab.
+- A link pointing within its own origin suppresses unexpected cross-origin
+  popup requests from that frame while retaining normal navigation.
+- Other links, buttons and recognized controls retain the existing filters.
+  The listener checks ancestors, including controls containing nested icons.
+
+Explicit navigation, form submissions, history and server redirects retain
+the existing navigation checks. Unmarked custom controls, field pickers
+and legitimate cross-origin popups can trigger false positives.
 
 The private callback is held by the listener. It is not installed on the
 window or made available as a page API. The signal carries no field values,
 keystrokes, pointer coordinates, destination or field identifier. Only the
-deadline and source frame are needed for the decision. No click history is
+restriction category, deadline and source frame are needed for the decision. No click history is
 saved. The vault and diagnostic windows do not enable the listener.
 
 This is a heuristic. It cannot guarantee interception of delayed actions,
-overlays that receive the press instead of the field, or sites that prevent
+disguised controls, or sites that prevent
 normal input handling. Existing URL filters and popup checks still apply.
 
 ### Site filters

@@ -143,25 +143,36 @@ class Tab final : public Finch {
                                 CefRefPtr<CefProcessMessage> message) override {
     if (vault_ || closing || source != PID_RENDERER || !frame || !frame->IsValid())
       return false;
-    if (message->GetName() == "Finch.Field") {
-      field_until_ = GetTickCount64() + 1200;
-      field_frame_ = frame->GetIdentifier();
+    const auto name = message->GetName();
+    if (name == "Finch.Field" || name == "Finch.Surface" ||
+        name == "Finch.LocalLink" || name == "Finch.Overlay") {
+      restriction_ = name == "Finch.Field" ? "fieldblocked" :
+                     name == "Finch.Overlay" ? "overlayblocked" :
+                     name == "Finch.LocalLink" ? "linkblocked" : "surfaceblocked";
+      press_until_ = GetTickCount64() + 1200;
+      press_frame_ = frame->GetIdentifier();
       return true;
     }
     if (message->GetName() == "Finch.NextPress") {
-      if (field_frame_ == frame->GetIdentifier()) field_until_ = 0;
+      if (press_frame_ == frame->GetIdentifier()) press_until_ = 0;
       return true;
     }
     return false;
   }
-  bool FieldPress() const { return GetTickCount64() < field_until_; }
+  bool RestrictedPress() const { return GetTickCount64() < press_until_; }
+  bool SameOrigin(FrameRef frame, const CefString& target) const {
+    CefURLParts from, to;
+    return frame && CefParseURL(frame->GetURL(), from) && CefParseURL(target, to) &&
+           from.origin.length && CefString(&from.origin) == CefString(&to.origin);
+  }
   // Always cancel native windows. A trusted click may instead request a
   // filtered Finch tab, without an opener or a page-controlled window.
-  bool NewTab(const CefString& target, cef_window_open_disposition_t disposition,
+  bool NewTab(FrameRef frame, const CefString& target, cef_window_open_disposition_t disposition,
               bool gesture) {
     if (vault_ || closing || !gesture) return true;
-    if (FieldPress()) {
-      Event("fieldblocked");
+    if (RestrictedPress() && (restriction_ != "linkblocked" ||
+        (frame && frame->GetIdentifier() == press_frame_ && !SameOrigin(frame, target)))) {
+      Event(restriction_);
       return true;
     }
     if (disposition != CEF_WOD_NEW_FOREGROUND_TAB &&
@@ -174,30 +185,32 @@ class Tab final : public Finch {
                         "background " : "newtab ") + url);
     return true;
   }
-  bool OnBeforePopup(BrowserRef, FrameRef, int, const CefString& target,
+  bool OnBeforePopup(BrowserRef, FrameRef frame, int, const CefString& target,
                      const CefString&, CefLifeSpanHandler::WindowOpenDisposition disposition,
                      bool gesture, const CefPopupFeatures&, CefWindowInfo&,
                      CefRefPtr<CefClient>&, CefBrowserSettings&,
                      CefRefPtr<CefDictionaryValue>&, bool*) override {
-    return NewTab(target, disposition, gesture);
+    return NewTab(frame, target, disposition, gesture);
   }
-  bool OnOpenURLFromTab(BrowserRef, FrameRef, const CefString& target,
+  bool OnOpenURLFromTab(BrowserRef, FrameRef frame, const CefString& target,
                         CefRequestHandler::WindowOpenDisposition disposition,
                         bool gesture) override {
-    return NewTab(target, disposition, gesture);
+    return NewTab(frame, target, disposition, gesture);
   }
   bool OnBeforeBrowse(BrowserRef, FrameRef frame, RequestRef r, bool, bool redirect) override {
     if (!frame->IsMain()) return false;
     if (!Allowed(r->GetURL().ToString(), vault_)) return true;
-    // A field press is not a link activation. Preserve typed URLs, history,
-    // form submissions, server redirects and browser-initiated loads.
+    // Leave normal link navigation, form submissions and history intact.
     auto transition = r->GetTransitionType();
-    if (FieldPress() && !redirect && (transition & TT_SOURCE_MASK) == TT_LINK &&
+    if (RestrictedPress() && restriction_ != "linkblocked" && !redirect && (transition & TT_SOURCE_MASK) == TT_LINK &&
         !(transition & (TT_FORWARD_BACK_FLAG | TT_DIRECT_LOAD_FLAG | TT_FROM_API_FLAG))) {
-      Event("fieldblocked");
-      return true;
+      // Ordinary page surfaces include script-driven same-origin cards.
+      if (restriction_ != "surfaceblocked" || !SameOrigin(frame, r->GetURL())) {
+        Event(restriction_);
+        return true;
+      }
     }
-    field_until_ = 0;
+    press_until_ = 0;
     CancelCheck();
     Event("loading");
     return false;
@@ -279,8 +292,9 @@ class Tab final : public Finch {
   const bool vault_;
   const std::string prefix_;
   CefRefPtr<FieldCheck> check_;
-  ULONGLONG field_until_ = 0;
-  CefString field_frame_;
+  std::string restriction_;
+  ULONGLONG press_until_ = 0;
+  CefString press_frame_;
 };
 
 // Commands are pulled on the CEF UI thread. Neither side calls a Qt widget
@@ -346,7 +360,7 @@ class Desktop final : public CefTask {
       input >> url;
       if (vault_) url = "https://vault.bitwarden.com/";
       auto extra = CefDictionaryValue::Create();
-      extra->SetBool("guardFields", !vault_);
+      extra->SetBool("guardPresses", !vault_);
       if (!Allowed(url, vault_) ||
           !CefBrowserHost::CreateBrowser(win, tab, url, settings, extra, context_)) {
         tab->closed = true;

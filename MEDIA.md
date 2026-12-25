@@ -1,6 +1,10 @@
-# Finch 0.8.0 development build 3
+# Finch 0.8.0 media
 
-Finch uses Qt WebEngine for all web playback. The former local player and its download controls are removed. Existing files in Finch Data/Codecs are ignored. Opening a page requires no separate player or codec activation.
+CEF is the development engine. Follow the [Windows CEF guide](cef/README.md) to build and test integrated H.264/AAC playback. Run `python build_desktop.py --cef-sdk PATH` with a codec-enabled SDK. The host build checks real playback and renderer integrity.
+
+## Legacy Qt build 3
+
+The archived Qt build uses Qt WebEngine for web playback. The former local player and its download controls are removed. Existing files in Finch Data/Codecs are ignored. Opening a page requires no separate player or codec activation.
 
 ## Native builds
 

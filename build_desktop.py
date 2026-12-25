@@ -1,4 +1,4 @@
-"""Build Qt WebEngine in a dedicated native Qt SDK, then freeze and test Finch."""
+"""Build the Windows CEF host. Use --sdk, --source and --work for legacy Qt packaging."""
 import argparse
 import os
 from pathlib import Path
@@ -139,11 +139,24 @@ def freeze(sdk, work):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--sdk', type=Path, required=True)
-    parser.add_argument('--source', type=Path, required=True)
-    parser.add_argument('--work', type=Path, required=True)
+    parser.add_argument('--cef-sdk', type=Path, help='Codec-enabled CEF SDK (default FINCH_CEF_SDK)')
+    parser.add_argument('--sdk', type=Path)
+    parser.add_argument('--source', type=Path)
+    parser.add_argument('--work', type=Path)
     parser.add_argument('--jobs', type=int, default=4)
     args = parser.parse_args()
+    if not any((args.sdk, args.source, args.work)):
+        if not WIN:
+            parser.error('CEF host builds currently require Windows x64. See MEDIA.md for Qt builds.')
+        path = args.cef_sdk or os.environ.get('FINCH_CEF_SDK')
+        if not path or not (Path(path) / 'Release' / 'libcef.dll').is_file():
+            parser.error('Provide a codec-enabled --cef-sdk as described in cef/README.md')
+        env = dict(os.environ, FINCH_CEF_SDK=str(Path(path).resolve()), FINCH_PYTHON=sys.executable)
+        subprocess.run(['cmd.exe', '/d', '/c', r'cef\build.cmd'], cwd=ROOT, env=env, check=True)
+        subprocess.run(['cmd.exe', '/d', '/c', r'cef\codecs.cmd', 'sandbox'], cwd=ROOT, env=env, check=True)
+        raise SystemExit(0)
+    if args.cef_sdk or not all((args.sdk, args.source, args.work)):
+        parser.error('Legacy Qt builds require --sdk, --source and --work together without --cef-sdk.')
     check_environment()
     sdk, source, work = [p.resolve() for p in (args.sdk, args.source, args.work)]
     compile_engine(sdk, source, work / 'engine', args.jobs)

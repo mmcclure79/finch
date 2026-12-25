@@ -84,6 +84,30 @@ class Page(BaseHTTPRequestHandler):
                 },100);
                 </script>""").encode())
             return
+        if self.path == "/press":
+            self.wfile.write(b"""
+              <style>.hit {display:block;width:150px;height:130px}</style>
+              <div class="hit" onclick="window.open('/field-popup');
+                setTimeout(()=>location.assign('http://localhost:'+location.port+'/new-destination'),40)">Text</div>
+              <a style="position:fixed;inset:0;opacity:0" href="/field-redirect"
+                onclick="setTimeout(()=>this.remove(),150)"></a>
+              <script>document.title='Overlay ready'</script>""")
+            return
+        if self.path == "/local-link":
+            self.wfile.write(b"""<a href="/app" onclick="window.open('http://localhost:%d/new-destination')">
+                <span style="display:block;width:150px;height:130px">Local</span></a>""" % self.server.server_port)
+            return
+        if self.path == "/card":
+            self.wfile.write(b'<div style="height:150px" onclick="location.assign(\'/app\')">Card</div>')
+            return
+        if self.path == "/nested":
+            self.wfile.write(b"""<button onclick="window.open('/app')">
+                <span style="display:block;width:150px;height:130px">Open</span></button>""")
+            return
+        if self.path == "/cross":
+            self.wfile.write(b"""<a href="http://localhost:%d/app" target="_blank">
+                <span style="display:block;width:150px;height:130px">Open</span></a>""" % self.server.server_port)
+            return
         if self.path == "/editor":
             self.wfile.write(b"""
               <textarea style="position:fixed;inset:0;width:100%%;height:100%%"
@@ -251,6 +275,34 @@ def exercise(window, url):
     wait("iframe tile opens isolated tab", lambda: window.tabs.tabText(1) == "Isolated", 5)
     assert window.tabs.count() == 2 and window.tabs.currentWidget().url() == QUrl(url + "app")
     window.close_tab(1)
+    blocked = []
+    window.bridge.event.connect(lambda i, n, v: blocked.append(n) if n.endswith("blocked") else None)
+    def load_fixture(path):
+        events.clear()
+        view.setUrl(QUrl(url + path))
+        wait(path + " ready", lambda: 200 in events)
+        QTest.qWait(250)
+
+    load_fixture("press")
+    click_tile(view)
+    wait("invisible full-page anchor blocked", lambda: "overlayblocked" in blocked, 3)
+    QTest.qWait(250)
+    click_tile(view)
+    wait("plain content popup and cross-origin redirect blocked",
+         lambda: blocked.count("surfaceblocked") >= 2, 3)
+    assert view.url() == QUrl(url + "press") and window.tabs.count() == 1
+    for fixture in ("nested", "cross"):
+        load_fixture(fixture)
+        click_tile(view)
+        wait(fixture + " genuine control opens", lambda: window.tabs.tabText(1) == "Isolated", 4)
+        window.close_tab(1)
+    load_fixture("local-link")
+    click_tile(view)
+    wait("local link works without external popup", lambda: "linkblocked" in blocked and
+         window.tabs.tabText(0) == "Isolated" and window.tabs.count() == 1, 4)
+    load_fixture("card")
+    click_tile(view)
+    wait("same-origin script card", lambda: window.tabs.tabText(0) == "Isolated", 4)
     if "--online" in sys.argv:
         events.clear()
         view.setUrl(QUrl("https://the-internet.herokuapp.com/login"))

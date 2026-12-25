@@ -39,7 +39,7 @@ def passed(label, stats):
             and audio_bytes > 0 and samples > 0 and (audio_only or frames >= 15))
 
 
-def run(mode):
+def run(mode, *, variant=None, check_host=None):
     offline = mode == "media"
     policy = Rules()
     live = mode == "live"
@@ -51,7 +51,7 @@ def run(mode):
     private = False
     blocked = 0
     with tempfile.TemporaryDirectory(prefix="FinchCEF-") as root:
-        variant = os.environ.get("FINCH_CEF_VARIANT", "stock")
+        variant = variant or os.environ.get("FINCH_CEF_VARIANT", "stock")
         output = {"stock": "build", "codecs": "build/codecs"}[variant]
         exe = ROOT / output / "Release/FinchCEF.exe"
         print("Testing", exe, flush=True)
@@ -108,6 +108,9 @@ def run(mode):
                     elif msg.startswith("status "):
                         print("Twitch authentication HTTP", int(msg.split()[1]), flush=True)
                     elif offline and msg.startswith("FinchResult:"):
+                        # The host waits for this reply before closing its renderer.
+                        if check_host:
+                            check_host(proc.pid, exe)
                         rows = json.loads(msg.partition(":")[2])
                         result = []
                         for label, stats in zip(LABELS, rows, strict=True):
@@ -120,6 +123,7 @@ def run(mode):
                     proc.stdin.write(struct.pack("<I", len(data)) + data)
                     proc.stdin.flush()
             finally:
+                proc.stdin.close()
                 if proc.poll() is None:
                     proc.wait(timeout=10)
                 timeout.cancel()
