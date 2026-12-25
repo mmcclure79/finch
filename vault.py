@@ -104,6 +104,9 @@ class Vault(QObject):
         if found is not True:
             self.unavailable()
             return
+        self.open_session(view)
+
+    def open_session(self, view):
         self.session = self.session_type(self.browser, view)
         self.session.finished.connect(self.ended)
         self.session.open()

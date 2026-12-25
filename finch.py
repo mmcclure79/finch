@@ -195,7 +195,7 @@ class Browser(QMainWindow):
         reminder.hide()
         self.vault = self.vault_type(self)
         passwords = QPushButton("Passwords")
-        passwords.setToolTip("Open Bitwarden in a temporary private window for this tab")
+        passwords.setToolTip("Open Finch Vault for this site" if self.vault_type is not Vault else "Open the password manager for this tab")
         passwords.clicked.connect(self.vault.request)
         bar.addWidget(passwords)
         self.badge = QPushButton(f"0 blocked · {self.version_label}")

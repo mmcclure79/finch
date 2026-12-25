@@ -81,20 +81,24 @@ search requests alone. The rules load on startup and filter reload without
 editing existing profile files. They do not read search text or intercept
 mouse events.
 
-Passwords requires an explicit click on a top-level HTTPS page. An isolated
-world checks for a visible editable password input and reports a boolean.
-The Bitwarden web vault runs in a separate CEF process with its own temporary
-root and memory-only request context. Main navigation is restricted to
-https://vault.bitwarden.com on port 443. Vault filter requests omit query
-strings and fragments. No vault titles, form values or clipboard contents
-are requested. Closing, navigation, tab switching, clipboard changes and a
-three-minute timer end the session. Clipboard contents may remain in Windows.
-This unsigned prototype has not been audited. Use test accounts only.
+Passwords opens the native Finch Vault picker on supported top-level HTTPS
+forms. An isolated world rechecks the original fields and origin at fill time.
+Login fills only. The site can read the values and react to input events.
+For username-first flows, Login also authorizes one password fill after a
+trusted Continue click on the same form. The password must appear within
+10 seconds in the same visible document and dialog. New pages, unfamiliar
+buttons or unclear transitions require Passwords and Login again. The
+selection lasts up to 60 seconds in the same tab and HTTPS origin. Switching
+tabs or origins discards it. Regional storefronts need separate entries. The unlocked dialog closes after 30 seconds. Embedded forms,
+ambiguous fields and forms with cross-origin actions are unsupported.
+This unsigned development build has not been audited. Use test accounts only.
 
-Run `python test_cef_desktop.py` for local checks. Add `--online` to load a
-public login fixture and Bitwarden without submitting credentials, check
-renderer integrity in both processes and simulate a clipboard change.
-These tests do not verify vault authentication or password retrieval.
+The Windows build expects the sibling Vault/Source and Vault/Build/build.py
+under the common Finch workspace. Browser and manager share the storage module.
+Run python test_cef_desktop.py for synthetic Vault and browser checks.
+Add --online for a public form probe without credentials. Build the separate
+test host with python build_vault_fixture.py and run
+python test_vault_login.py --fixture for local synthetic HTTPS forms.
 
 ## Reproduce
 

@@ -41,3 +41,14 @@ Choose Install locally at launch, or Identity → Install Finch locally from the
 Use Identity → Save startup Feather to save selected session bookmarks and rules before moving or installing. Unlock it and review the contents on subsequent launches, or cancel. Save again to update it. Open tabs, login sessions, passwords and unsaved changes do not migrate. Backups stored elsewhere remain separate. The reminder preference and custom text lists are plain files. Treat portable media as sensitive.
 
 From earlier releases, import your previous Feather and save a startup Feather. Copy your custom domains.txt, allow.txt and filters.txt into Finch Data before installing and reload the lists. Set your reminder preference in the new copy. The launcher does not scan the computer for old profiles.
+
+## Finch Vault in Windows CEF
+
+Both modes use the current Windows user's encrypted %LOCALAPPDATA%\FinchVault\vault.fv.
+Moving the portable executable or a Feather does not transfer your vault.
+Use Passwords on a supported HTTPS sign-in page, then Manage logins to create
+or edit the vault. Close the manager before unlocking in Finch. Choose a saved
+account and click Login to fill. Submit on the website. For separate steps on the same page,
+click Continue to allow one automatic password fill. On a new page or if the
+password stays blank, choose Passwords and Login again. A different origin
+requires a separate matching entry and unlock.

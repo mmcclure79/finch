@@ -29,8 +29,8 @@ void Notify(std::string message) {
   CefPostTask(TID_FILE_USER_BLOCKING, new Work([message] { Ask(message); }));
 }
 
-// A fixed, read-only presence check in an isolated main-frame world. No
-// page-provided script runs here. No DevTools server or JS bindings are exposed.
+// A document-bound function handle in an isolated main-frame world. Only
+// the native Login action can supply arguments. Never interpolate credentials.
 class FieldCheck final : public CefDevToolsMessageObserver {
  public:
   FieldCheck(std::string reply, std::string url)
@@ -39,7 +39,39 @@ class FieldCheck final : public CefDevToolsMessageObserver {
     registration_ = b->GetHost()->AddDevToolsMessageObserver(this);
     Send(b, "Page.getFrameTree", CefDictionaryValue::Create());
   }
-  void Cancel() { registration_ = nullptr; }
+  void Cancel() {
+    registration_ = nullptr;
+    if (host_ && !object_.empty()) {
+      auto args = CefDictionaryValue::Create();
+      args->SetString("objectId", object_);
+      host_->ExecuteDevToolsMethod(0, "Runtime.releaseObject", args);
+    }
+    object_.clear();
+    host_ = nullptr;
+  }
+  void Fill(BrowserRef b, const std::string& token, const std::string& data) {
+    if (!registration_ || stage_ != 4 || object_.empty() ||
+        !reply_.ends_with(" " + token) || b->IsLoading() ||
+        b->GetMainFrame()->GetURL().ToString() != url_) return;
+    auto value = CefParseJSON(data, JSON_PARSER_RFC);
+    if (!value || value->GetType() != VTYPE_LIST || value->GetList()->GetSize() != 3) return;
+    auto params = CefListValue::Create();
+    for (size_t i = 0; i != 3; ++i) {
+      if (value->GetList()->GetType(i) != VTYPE_STRING) return;
+      auto arg = CefDictionaryValue::Create();
+      arg->SetString("value", value->GetList()->GetString(i));
+      params->SetDictionary(i, arg);
+    }
+    auto args = CefDictionaryValue::Create();
+    args->SetString("objectId", object_);
+    args->SetString("functionDeclaration", "function(o,u,p){return this(o,u,p)}");
+    args->SetList("arguments", params);
+    args->SetBool("returnByValue", true);
+    args->SetBool("silent", true);
+    if (auto pos = reply_.find(" field "); pos != std::string::npos)
+      reply_.replace(pos, 7, " filled ");
+    Send(b, "Runtime.callFunctionOn", args);
+  }
   void OnDevToolsMethodResult(BrowserRef b, int id, bool success,
                               const void* data, size_t size) override {
     if (id != pending_ || !registration_) return;
@@ -60,18 +92,175 @@ class FieldCheck final : public CefDevToolsMessageObserver {
       int context = result->GetInt("executionContextId");
       if (context <= 0) return Finish(false);
       args->SetInt("contextId", context);
-      args->SetBool("returnByValue", true);
       args->SetBool("silent", true);
       args->SetString("expression", R"JS(
-        Array.from(document.querySelectorAll('input[type=password]')).some(
-          e => !e.matches(':disabled') && !e.readOnly && e.getClientRects().length > 0 &&
-               e.checkVisibility({opacityProperty:true, visibilityProperty:true}) &&
-               e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0)
+        (() => {
+          if (!isSecureContext || location.protocol !== 'https:' || self !== top) return false;
+          const href = location.href;
+          const visible = e => {
+            const r = e.getBoundingClientRect();
+            return e.isConnected && !e.matches(':disabled,[readonly]') &&
+              e.checkVisibility({opacityProperty:true, visibilityProperty:true}) &&
+              r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 &&
+              r.left < innerWidth && r.top < innerHeight;
+          };
+          function safeForm(f, fields) {
+            if (!f) return true;
+            if (new URL(f.action).origin !== location.origin ||
+                [...f.elements].some(e => e.hasAttribute('formaction') ||
+                  e.hasAttribute('formmethod')) || f.querySelector('[formaction],[formmethod]'))
+              return false;
+            if (f.method === 'post') return true;
+            // Script-driven forms can default to GET. Only unnamed controls
+            // are excluded from native form serialization.
+            return f.method === 'get' && !f.hasAttribute('action') && !f.hasAttribute('method') &&
+              fields.every(e => !e.name && !e.hasAttribute('dirname'));
+          }
+          function fields() {
+            const inputs = [...document.querySelectorAll('input')];
+            const passwords = inputs.filter(e => e.type === 'password' && visible(e));
+            if (!passwords.length) {
+              const ids = inputs.filter(e => visible(e) && ['email','text','tel'].includes(e.type)
+                && (/\busername\b/i.test(e.autocomplete) ||
+                    (e.type === 'text' && e.name === 'email' && e.form?.method === 'post' &&
+                     (e.autocomplete === 'webauthn' || /^ap_email(?:_login)?$/.test(e.id))) ||
+                    (e.type === 'email' && /^(email|identifier|login|username)$/i.test(e.name))));
+              if (ids.length !== 1) return null;
+              const u = ids[0], f = u.form;
+              if (/one-time-code/i.test(u.autocomplete) ||
+                  !safeForm(f, [u])) return null;
+              return [null,u,f];
+            }
+            if (passwords.length !== 1) return null;
+            const p = passwords[0], f = p.form;
+            if (/new-password|one-time-code/i.test(p.autocomplete)) return null;
+            const possible = inputs.filter(e => e.form === f && visible(e) &&
+              ['text','email','tel'].includes(e.type) &&
+              !/one-time-code|new-password/i.test(e.autocomplete) &&
+              (e.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING));
+            const named = possible.filter(e => /username|email/i.test(e.autocomplete));
+            const users = named.length ? named : possible;
+            if (users.length > 1 || !safeForm(f, [p,...users])) return null;
+            return [p,users[0],f];
+          }
+          let original = fields(), automatic = false;
+          if (!original) return false;
+          let used = false;
+          const unobscured = el => {
+            const r = el.getBoundingClientRect();
+            return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2) === el;
+          };
+          function follow(u, user) {
+            const f = u.form;
+            if (!f) return Promise.resolve(false);
+            const dialog = u.closest('dialog,[role=dialog],[aria-modal=true]');
+            const start = performance.now();
+            return new Promise(resolve => {
+              let clicked = 0;
+              const stop = ok => {
+                document.removeEventListener('click', click, true);
+                document.removeEventListener('input', edit, true);
+                document.removeEventListener('visibilitychange', hide);
+                clearInterval(timer);
+                resolve(ok);
+              };
+              const hide = () => { if (document.hidden) stop(false); };
+              const edit = e => { if (e.target === u && u.value !== user) stop(false); };
+              const click = e => {
+                if (!e.isTrusted) return;
+                const b = e.target.closest?.('button,input[type=submit]');
+                if (!b || b.form !== f || !visible(b) || !visible(u) || u.value !== user ||
+                    !safeForm(f,[u]) || location.href !== href || !document.hasFocus() ||
+                    !/^(continue|weiter|continuer|continua|continuar|doorgaan|kontynuuj|forts\u00e4tt|devam et|\u7d9a\u884c|\u6b21\u306b\u9032\u3080|\u0645\u062a\u0627\u0628\u0639\u0629|\u091c\u093e\u0930\u0940 \u0930\u0916\u0947\u0902)$/iu.test((b.tagName==='INPUT'?b.value:b.innerText).trim()) ||
+                    fields()?.[1] !== u || clicked) return stop(false);
+                clicked = performance.now();
+              };
+              const timer = setInterval(() => {
+                const now = performance.now();
+                if (location.href !== href || document.hidden || now-start>60000 ||
+                    (clicked && now-clicked>10000)) return stop(false);
+                if (!clicked) return;
+                const next = fields();
+                if (!next?.[0]) return;
+                const [p,other] = next;
+                if (dialog && p.closest('dialog,[role=dialog],[aria-modal=true]') !== dialog)
+                  return stop(false);
+                if (other || p.value || !document.hasFocus() || !unobscured(p) ||
+                    (!/\bcurrent-password\b/i.test(p.autocomplete) && p.id !== 'login-password') ||
+                    (u.isConnected && u.value !== user)) return stop(false);
+                original = next;
+                automatic = true;
+                used = false;
+                stop(true);
+              },150);
+              document.addEventListener('click',click,true);
+              document.addEventListener('input',edit,true);
+              document.addEventListener('visibilitychange',hide);
+            });
+          }
+          const fill = (origin,user,secret) => {
+            if (used || Boolean(secret) !== Boolean(original[0]) || origin !== location.origin || location.href !== href ||
+                document.visibilityState !== 'visible') return false;
+            used = true;
+            const current = fields();
+            if (!current || !current.every((e,i)=>e===original[i])) return false;
+            const [p,u] = current;
+            if (automatic && (!p || !document.hasFocus() || !unobscured(p))) return false;
+            if ((p && p.value) || (u && u.value && u.value !== user) ||
+                (u && !user) || (!u && /current-password/i.test(p.autocomplete) === false && !p.form))
+              return false;
+            const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+            if (u) set.call(u,user);
+            if (p) set.call(p,secret);
+            for (const el of [u,p]) if (el) {
+              el.dispatchEvent(new Event('input',{bubbles:true}));
+              el.dispatchEvent(new Event('change',{bubbles:true}));
+            }
+            if (!p) fill.wait = follow(u,user);
+            return true;
+          };
+          fill.kind = !original[0] ? 'username' : original[1] ? 'both' : 'password';
+          return fill;
+        })()
       )JS");
       Send(b, "Runtime.evaluate", args);
     } else {
       auto r = result->GetDictionary("result");
-      Finish(r && r->GetType("value") == VTYPE_BOOL && r->GetBool("value"));
+      if (stage_ == 3 && r && r->GetString("type") == "function" &&
+          !r->GetString("objectId").empty()) {
+        object_ = r->GetString("objectId");
+        host_ = b->GetHost();
+        args->SetString("objectId", object_);
+        args->SetString("functionDeclaration", "function(){return this.kind}");
+        args->SetBool("returnByValue", true);
+        Send(b, "Runtime.callFunctionOn", args);
+        return;
+      }
+      if (stage_ == 4 && r) {
+        auto kind = r->GetString("value").ToString();
+        if (kind != "username" && kind != "password" && kind != "both") return Finish(false);
+        first_ = kind == "username";
+        Notify(reply_ + " " + kind);
+        return;
+      }
+      bool ok = r && r->GetType("value") == VTYPE_BOOL && r->GetBool("value");
+      if (stage_ == 5 && first_ && ok) {
+        first_ = false;
+        Notify(reply_ + " yes");
+        args->SetString("objectId", object_);
+        args->SetString("functionDeclaration", "function(){return this.wait}");
+        args->SetBool("awaitPromise", true);
+        args->SetBool("returnByValue", true);
+        Send(b, "Runtime.callFunctionOn", args);
+        return;
+      }
+      if (stage_ == 6) {
+        if (!ok) return Cancel();
+        stage_ = 4;
+        Notify(reply_ + " continue");
+        return;
+      }
+      Finish(stage_ == 5 && ok);
     }
   }
  private:
@@ -81,9 +270,13 @@ class FieldCheck final : public CefDevToolsMessageObserver {
     if (!pending_) Finish(false);
   }
   void Finish(bool ok) {
+    if (stage_ == 6) return Cancel();
     Notify(reply_ + (ok ? " yes" : " no"));
     Cancel();
   }
+  bool first_ = false;
+  CefString object_;
+  CefRefPtr<CefBrowserHost> host_;
   std::string reply_, url_;
   int pending_ = 0, stage_ = 0;
   CefRefPtr<CefRegistration> registration_;
@@ -109,6 +302,9 @@ class Tab final : public Finch {
         !Allowed(url, false)) return Event("field " + token + " no");
     check_ = new FieldCheck(prefix_ + "field " + token, url);
     check_->Start(browser);
+  }
+  void Fill(const std::string& token, const std::string& data) {
+    if (!vault_ && check_) check_->Fill(browser, token, data);
   }
   void OnAfterCreated(BrowserRef b) override {
     browser = b;
@@ -388,6 +584,12 @@ class Desktop final : public CefTask {
       else if (op == "forward") b->GoForward();
       else if (op == "reload") b->Reload();
       else if (op == "field") tab->Probe(value);
+      else if (op == "forget") tab->CancelCheck();
+      else if (op == "fill") {
+        std::string data;
+        std::getline(input >> std::ws, data);
+        tab->Fill(value, data);
+      }
     }
   }
   const bool vault_;

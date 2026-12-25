@@ -101,6 +101,9 @@ def exercise(work, root):
         assert d.choose() is None
         launch.assert_called_once()
     assert (menu / "Finch CEF.lnk").is_file()
+    assert (menu / "Finch Vault.lnk").is_file()
+    assert not list(target.rglob("*.fv"))
+    subprocess.run([target / "Finch Vault.exe", "--self-test"], check=True, timeout=60)
     local = d.installed_data(target)
     assert not (local / "Cookies").exists() and not (local / "unrelated.txt").exists()
     assert unlock((local / "Demo.finch").read_bytes(), "a disposable test phrase") == snapshot

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from urllib.parse import urlsplit
 
 from PyQt6.QtCore import QObject, QTimer, QUrl, Qt, pyqtSignal
@@ -16,7 +17,7 @@ import deployment
 from cef_trial import TYPES
 from finch import Browser
 from rules import ROOT, Rules, CEF_BUNDLE
-from vault import Session, Vault
+from vault import Vault
 
 HOST = ROOT / ("cef/FinchCEF.exe" if CEF_BUNDLE else "build/codecs/Release/FinchCEF.exe")
 DATA = ROOT / "runtime/Finch Data"
@@ -140,6 +141,7 @@ class Bridge(QObject):
         self.private = False
         self.ids = itertools.count(1)
         self.commands = queue.SimpleQueue()
+        self.fills = {}
         self.stopping = threading.Event()
         self.worker = threading.Thread(target=self.serve)
         self.proc = None
@@ -172,7 +174,11 @@ class Bridge(QObject):
             if self.stopping.is_set():
                 return "quit"
             try:
-                return self.commands.get_nowait()
+                item = self.commands.get_nowait()
+                if isinstance(item, str):
+                    return item
+                deadline, command = self.fills.pop(item, (0, "idle"))
+                return command if time.monotonic() < deadline else "idle"
             except queue.Empty:
                 return "idle"
         if message.startswith("event "):
@@ -264,12 +270,34 @@ class CefView(QWidget):
         self.opened = self.ready = False
         self.pending = None
         self.token = 0
+        self.field_kind = "both"
+        self.auto_token = None
+        self.continuation = None
+        self.expiry = QTimer(self, singleShot=True)
+        self.expiry.timeout.connect(self.discard_login)
+        browser.tabs.currentChanged.connect(self.discard_login)
+        self.dismissed.connect(self.discard_login)
+        self.urlChanged.connect(self.check_origin)
+        self.ticket = None
+        self.loadStarted.connect(self.cancel_fill)
+        self.urlChanged.connect(self.cancel_fill)
+        browser.tabs.currentChanged.connect(self.cancel_fill)
         self.callback = None
         self.timeout = QTimer(self, singleShot=True)
         self.timeout.timeout.connect(lambda: self.finish(False))
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         bridge.event.connect(self.receive)
         bridge.failed.connect(self.dismissed)
+
+    def discard_login(self):
+        self.auto_token = None
+        self.continuation = None
+        self.expiry.stop()
+
+    def check_origin(self, url):
+        from vault_login import origin
+        if self.continuation and origin(url) != self.continuation[0]:
+            self.discard_login()
 
     def send(self, command):
         if self.opened:
@@ -319,6 +347,30 @@ class CefView(QWidget):
         self.timeout.start(5000)
         self.send(f"field {self.token}")
 
+    def fill(self, site, user, password):
+        # Never place field contents in a URL, JS source, log or clipboard.
+        data = json.dumps([site, user, password], ensure_ascii=True, separators=(",", ":"))
+        self.cancel_fill()
+        self.ticket = object()
+        self.bridge.fills[self.ticket] = (time.monotonic() + 2, f"{self.number} fill {self.token} {data}")
+        self.bridge.commands.put(self.ticket)
+        self.fill_timer = QTimer(self, singleShot=True)
+        self.fill_timer.timeout.connect(self.fill_failed)
+        self.fill_timer.start(5000)
+
+    def cancel_fill(self):
+        if self.ticket is not None:
+            self.bridge.fills.pop(self.ticket, None)
+            self.ticket = None
+            self.fill_timer.stop()
+
+    def fill_failed(self):
+        self.cancel_fill()
+        self.discard_login()
+        if self.browser.tabs.currentWidget() is self:
+            QMessageBox.information(self.browser, "Finch Vault",
+                                    "The form changed or could not be filled safely. Try again.")
+
     def finish(self, found):
         self.timeout.stop()
         callback, self.callback = self.callback, None
@@ -343,6 +395,7 @@ class CefView(QWidget):
             owner.record({"fieldblocked": "Text field", "surfaceblocked": "Page background",
                           "overlayblocked": "Invisible overlay", "linkblocked": "Unexpected external popup"}[name])
         elif name == "loading":
+            self.auto_token = None
             self.loadStarted.emit()
             self.callback = None
         elif name == "url":
@@ -352,10 +405,27 @@ class CefView(QWidget):
             self.titleChanged.emit(value)
         elif name == "loaded":
             self.loaded.emit(int(value))
+        elif name == "filled":
+            token, _, result = value.partition(" ")
+            if token == str(self.token) and hasattr(self, "fill_timer"):
+                if result == "continue":
+                    from vault_login import origin
+                    if (self.auto_token == self.token and self.continuation and
+                            self.expiry.isActive() and self.browser.isActiveWindow() and
+                            self.browser.tabs.currentWidget() is self and
+                            origin(self.url()) == self.continuation[0]):
+                        site, (_, secret) = self.continuation
+                        self.discard_login()
+                        self.fill(site, "", secret)
+                    return
+                self.cancel_fill()
+                if result != "yes":
+                    self.fill_failed()
         elif name == "field":
             token, _, result = value.partition(" ")
             if token == str(self.token):
-                self.finish(result == "yes")
+                self.field_kind = result
+                self.finish(result in ("both", "username", "password"))
         elif name == "full":
             owner.fullscreen_request(self, Fullscreen(self))
         elif name == "normal":
@@ -374,21 +444,17 @@ class CefView(QWidget):
                 actions[value]()
 
 
-class CefSession(Session):
-    def create_web(self, browser):
-        self.bridge = Bridge(browser.guard, vault=True)
-        # Keep the parent HWND valid until CEF has destroyed its children.
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
-        self.finished.connect(self.bridge.stop)
-        self.bridge.stopped.connect(self.deleteLater)
-        web = CefView(browser, self.bridge)
-        web.dismissed.connect(self.reject)
-        browser.bridge.failed.connect(self.reject)
-        return web
-
-
 class CefVault(Vault):
-    session_type = CefSession
+    def unavailable(self):
+        QMessageBox.information(self.browser, "Finch Vault",
+            "Open a secure HTTPS page with a single visible login form. "
+            "Embedded, ambiguous and cross-site forms are unsupported.")
+
+    def open_session(self, view):
+        from vault_login import Login
+        self.session = Login(self.browser, view)
+        self.session.finished.connect(self.ended)
+        self.session.open()
 
     def check_field(self, view, callback):
         view.probe(callback)

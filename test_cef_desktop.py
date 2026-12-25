@@ -1,5 +1,6 @@
 """Run with the codec-enabled Windows host. --online uses no credentials."""
 import ctypes
+import os
 from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -312,36 +313,14 @@ def exercise(window, url):
         view.setUrl(QUrl("https://the-internet.herokuapp.com/login"))
         wait("HTTPS login fixture", lambda: 200 in events, 35)
         QTest.qWait(750)
-        window.vault.request()
-        wait("isolated password presence test", lambda: window.vault.session)
-        session = window.vault.session
-        other = session.bridge
-        statuses = []
-        session.web.loaded.connect(statuses.append)
-        wait("vault page", lambda: 200 in statuses, 35)
-        assert other.private and other.root != window.bridge.root
-        assert other.proc.pid != window.bridge.proc.pid
-        verify_renderers(window.bridge, other)
-        QApplication.clipboard().dataChanged.emit()
-        wait("clipboard signal closes vault", lambda: not window.vault.session)
-        wait("vault cleanup", lambda: not other.worker.is_alive())
-        assert not Path(other.root).exists() and other.proc.returncode == 0
-        for reason in ("timeout", "switch", "navigation"):
+        with patch.dict(os.environ, LOCALAPPDATA=str(window.data_dir / "Empty")):
             window.vault.request()
-            wait("reopen for " + reason, lambda: window.vault.session)
+            wait("isolated login probe", lambda: window.vault.session)
             session = window.vault.session
-            other = session.bridge
-            wait("private vault host", lambda: session.web.ready)
-            if reason == "timeout":
-                session.timer.start(10)
-            elif reason == "switch":
-                window.new_tab()
-                window.close_tab(1)
-            else:
-                view.setUrl(QUrl(url))
-            wait(reason + " ends session", lambda: not window.vault.session)
-            wait("process exit", lambda: not other.worker.is_alive())
-            assert not Path(other.root).exists() and other.proc.returncode == 0
+            assert session.site == "https://the-internet.herokuapp.com"
+            assert session.master.isHidden() and not session.matches
+            session.timer.start(10)
+            wait("timeout ends session", lambda: not window.vault.session)
 
 
 def main():
@@ -357,6 +336,10 @@ def main():
         with patch.object(QMessageBox, "critical", side_effect=lambda *a: print("Host failed", flush=True)), \
              patch.object(QMessageBox, "information", return_value=None):
             try:
+                from test_vault_login import test_picker
+                dummy = Path(profile) / "Dummy"
+                with patch.dict(os.environ, LOCALAPPDATA=str(dummy)):
+                    test_picker(window, dummy)
                 exercise(window, f"http://127.0.0.1:{server.server_port}/")
             finally:
                 window.identity.checkpoint()

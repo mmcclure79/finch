@@ -16,6 +16,12 @@ def freeze(work, sdk):
     work.mkdir(parents=True, exist_ok=False)
     if not (sdk / "Release/libcef.dll").is_file():
         raise ValueError("Missing CEF SDK")
+    vault = ROOT.parents[2] / "Vault"
+    for name in ("Build/build.py", "Source/main.py", "Source/storage.py", "Source/browser_import.py",
+                 "Source/Finch.ico", "Source/Finch.png", "Source/theme.qss"):
+        dest = work / "Vault" / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(vault / name, dest)
     import filecmp
     if not filecmp.cmp(sdk / "Release/libcef.dll", ENGINE / "libcef.dll", shallow=False):
         raise ValueError("Host runtime differs from the supplied SDK")
@@ -25,6 +31,7 @@ def freeze(work, sdk):
                     "--exclude-module", "PyQt6.QtWebEngineWidgets",
                     "--exclude-module", "PyQt6.QtWebEngineQuick",
                     "--distpath", work / "payload", "--workpath", work / "freeze",
+                    "--paths", work / "Vault/Source", "--hidden-import", "storage",
                     "--specpath", work, "--paths", ROOT, ROOT / "cef_windows.py"],
                    check=True, cwd=ROOT)
     app = work / "payload/Finch"
@@ -62,6 +69,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     work = args.work.resolve()
     app = freeze(work, args.sdk.resolve())
+    vault_build = work / "Vault/Build/build.py"
+    subprocess.run([sys.executable, vault_build, app], check=True)
     check(app / "Finch.exe")
     output = work / "Finch-CEF-0.8.0.exe"
     subprocess.run([args.makensis, "/V2", f"/DFINCH_PAYLOAD={app}", f"/DFINCH_OUTPUT={output}",

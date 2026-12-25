@@ -71,7 +71,7 @@ def install(source, target, data):
                         "Finch.png", "Finch.ico", "IDENTITY.md", "MEDIA.md", "PORTABLE.md",
                         "easylist.txt", "easyprivacy.txt", *CUSTOM}
             if CEF_BUNDLE:
-                packaged.update({"cef", "CEF.md", "changes.txt"})
+                packaged.update({"Finch Vault.exe", "cef", "CEF.md", "changes.txt"})
             return [n for n in names if n not in packaged]
         shutil.copytree(source, stage, symlinks=True, ignore=ignore)
         if MAC:
@@ -100,6 +100,10 @@ def shortcut(target):
     if WIN:
         menu = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.ApplicationsLocation))
         menu.mkdir(parents=True, exist_ok=True)
+        vault = target / "Finch Vault.exe"
+        vault_link = menu / "Finch Vault.lnk"
+        if CEF_BUNDLE and vault.is_file() and not vault_link.exists():
+            QFile.link(str(vault), str(vault_link))
         link = menu / ("Finch CEF.lnk" if CEF_BUNDLE else "Finch.lnk")
         return not link.exists() and QFile.link(str(target / "Finch.exe"), str(link))
     if not MAC:
