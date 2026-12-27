@@ -49,6 +49,18 @@ class FieldCheck final : public CefDevToolsMessageObserver {
     object_.clear();
     host_ = nullptr;
   }
+  // Preserve only the pending click notification while Google changes
+  // routes. A new document must always acquire a fresh isolated handle.
+  bool PendingNext(const std::string& target) const {
+    constexpr auto google = "https://accounts.google.com/";
+    CefURLParts parts;
+    if (stage_ != 6 || !registration_ || !url_.starts_with(google) ||
+        !target.starts_with(google) || !CefParseURL(target, parts)) return false;
+    auto path = CefString(&parts.path).ToString();
+    if (path.ends_with('/')) path.pop_back();
+    return path == "/signin/challenge/pwd" || path == "/v2/signin/challenge/pwd" ||
+           path == "/v3/signin/challenge/pwd";
+  }
   void Fill(BrowserRef b, const std::string& token, const std::string& data) {
     if (!registration_ || stage_ != 4 || object_.empty() ||
         !reply_.ends_with(" " + token) || b->IsLoading() ||
@@ -75,11 +87,19 @@ class FieldCheck final : public CefDevToolsMessageObserver {
   void OnDevToolsMethodResult(BrowserRef b, int id, bool success,
                               const void* data, size_t size) override {
     if (id != pending_ || !registration_) return;
-    if (!success || b->IsLoading() || b->GetMainFrame()->GetURL().ToString() != url_)
-      return Finish(false);
+    if (!success) return Finish(false);
     auto value = CefParseJSON(data, size, JSON_PARSER_RFC);
     if (!value || value->GetType() != VTYPE_DICTIONARY) return Finish(false);
     auto result = value->GetDictionary();
+    if (stage_ == 6) {
+      auto r = result->GetDictionary("result");
+      if (r && r->GetString("value") == "google-next") {
+        Notify(reply_ + " google-next");
+        return Cancel();
+      }
+    }
+    if (b->IsLoading() || b->GetMainFrame()->GetURL().ToString() != url_)
+      return Finish(false);
     auto args = CefDictionaryValue::Create();
     if (stage_ == 1) {
       auto tree = result->GetDictionary("frameTree");
@@ -93,136 +113,63 @@ class FieldCheck final : public CefDevToolsMessageObserver {
       if (context <= 0) return Finish(false);
       args->SetInt("contextId", context);
       args->SetBool("silent", true);
-      args->SetString("expression", R"JS(
-        (() => {
-          if (!isSecureContext || location.protocol !== 'https:' || self !== top) return false;
-          const href = location.href;
-          const visible = e => {
-            const r = e.getBoundingClientRect();
-            return e.isConnected && !e.matches(':disabled,[readonly]') &&
-              e.checkVisibility({opacityProperty:true, visibilityProperty:true}) &&
-              r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 &&
-              r.left < innerWidth && r.top < innerHeight;
+      args->SetString("expression",
+        R"JS((fill => {
+          if (!fill || location.origin !== 'https://accounts.google.com') return fill;
+          if (fill.kind === 'username' && /^\/(?:v[23]\/)?signin\/identifier\/?$/.test(location.pathname)) {
+            // The shared Vault script calls this only after its trusted,
+            // focused Next click and unchanged identifier checks pass.
+            fill.onAdvance = () => { fill.googleNext = true; };
+          }
+          if (fill.kind !== 'password' || !/^\/(?:v[23]\/)?signin\/challenge\/pwd\/?$/.test(location.pathname))
+            return fill;
+          // Some Google layouts show the email in an unlabelled account
+          // switcher. Never authorize from a hidden identifier alone.
+          const accountLabel = () => {
+            const labels = document.querySelectorAll('#displayedIdentifier');
+            if (labels.length) return labels.length === 1 ? labels[0] : null;
+            if (!document.querySelector('#passwordNext')) return null;
+            const candidates = [...document.querySelectorAll('main *,[role=main] *,[role=link] *,[role=button] *')]
+              .filter(e => !e.childElementCount && /^[^\s@]+@[^\s@]+$/.test(e.textContent.trim()) &&
+                e.checkVisibility({opacityProperty:true, visibilityProperty:true}) && e.getClientRects().length);
+            const retained = document.querySelectorAll('#identifierId');
+            if (candidates.length !== 1 || retained.length !== 1 ||
+                !candidates[0].closest('[role=link],[role=button]') ||
+                retained[0].value?.toLowerCase() !== candidates[0].innerText.trim().toLowerCase())
+              return null;
+            return candidates[0];
           };
-          function safeForm(f, fields) {
-            if (!f) return true;
-            if (new URL(f.action).origin !== location.origin ||
-                [...f.elements].some(e => e.hasAttribute('formaction') ||
-                  e.hasAttribute('formmethod')) || f.querySelector('[formaction],[formmethod]'))
-              return false;
-            if (f.method === 'post') return true;
-            // Script-driven forms can default to GET. Only unnamed controls
-            // are excluded from native form serialization.
-            return f.method === 'get' && !f.hasAttribute('action') && !f.hasAttribute('method') &&
-              fields.every(e => !e.name && !e.hasAttribute('dirname'));
-          }
-          function fields() {
-            const inputs = [...document.querySelectorAll('input')];
-            const passwords = inputs.filter(e => e.type === 'password' && visible(e));
-            if (!passwords.length) {
-              const ids = inputs.filter(e => visible(e) && ['email','text','tel'].includes(e.type)
-                && (/\busername\b/i.test(e.autocomplete) ||
-                    (e.type === 'text' && e.name === 'email' && e.form?.method === 'post' &&
-                     (e.autocomplete === 'webauthn' || /^ap_email(?:_login)?$/.test(e.id))) ||
-                    (e.type === 'email' && /^(email|identifier|login|username)$/i.test(e.name))));
-              if (ids.length !== 1) return null;
-              const u = ids[0], f = u.form;
-              if (/one-time-code/i.test(u.autocomplete) ||
-                  !safeForm(f, [u])) return null;
-              return [null,u,f];
-            }
-            if (passwords.length !== 1) return null;
-            const p = passwords[0], f = p.form;
-            if (/new-password|one-time-code/i.test(p.autocomplete)) return null;
-            const possible = inputs.filter(e => e.form === f && visible(e) &&
-              ['text','email','tel'].includes(e.type) &&
-              !/one-time-code|new-password/i.test(e.autocomplete) &&
-              (e.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING));
-            const named = possible.filter(e => /username|email/i.test(e.autocomplete));
-            const users = named.length ? named : possible;
-            if (users.length > 1 || !safeForm(f, [p,...users])) return null;
-            return [p,users[0],f];
-          }
-          let original = fields(), automatic = false;
-          if (!original) return false;
-          let used = false;
-          const unobscured = el => {
+          const account = accountLabel();
+          const pwd = document.querySelector('input[type=password][name=Passwd]');
+          const exposed = el => {
             const r = el.getBoundingClientRect();
-            return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2) === el;
+            return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
           };
-          function follow(u, user) {
-            const f = u.form;
-            if (!f) return Promise.resolve(false);
-            const dialog = u.closest('dialog,[role=dialog],[aria-modal=true]');
-            const start = performance.now();
-            return new Promise(resolve => {
-              let clicked = 0;
-              const stop = ok => {
-                document.removeEventListener('click', click, true);
-                document.removeEventListener('input', edit, true);
-                document.removeEventListener('visibilitychange', hide);
-                clearInterval(timer);
-                resolve(ok);
-              };
-              const hide = () => { if (document.hidden) stop(false); };
-              const edit = e => { if (e.target === u && u.value !== user) stop(false); };
-              const click = e => {
-                if (!e.isTrusted) return;
-                const b = e.target.closest?.('button,input[type=submit]');
-                if (!b || b.form !== f || !visible(b) || !visible(u) || u.value !== user ||
-                    !safeForm(f,[u]) || location.href !== href || !document.hasFocus() ||
-                    !/^(continue|weiter|continuer|continua|continuar|doorgaan|kontynuuj|forts\u00e4tt|devam et|\u7d9a\u884c|\u6b21\u306b\u9032\u3080|\u0645\u062a\u0627\u0628\u0639\u0629|\u091c\u093e\u0930\u0940 \u0930\u0916\u0947\u0902)$/iu.test((b.tagName==='INPUT'?b.value:b.innerText).trim()) ||
-                    fields()?.[1] !== u || clicked) return stop(false);
-                clicked = performance.now();
-              };
-              const timer = setInterval(() => {
-                const now = performance.now();
-                if (location.href !== href || document.hidden || now-start>60000 ||
-                    (clicked && now-clicked>10000)) return stop(false);
-                if (!clicked) return;
-                const next = fields();
-                if (!next?.[0]) return;
-                const [p,other] = next;
-                if (dialog && p.closest('dialog,[role=dialog],[aria-modal=true]') !== dialog)
-                  return stop(false);
-                if (other || p.value || !document.hasFocus() || !unobscured(p) ||
-                    (!/\bcurrent-password\b/i.test(p.autocomplete) && p.id !== 'login-password') ||
-                    (u.isConnected && u.value !== user)) return stop(false);
-                original = next;
-                automatic = true;
-                used = false;
-                stop(true);
-              },150);
-              document.addEventListener('click',click,true);
-              document.addEventListener('input',edit,true);
-              document.addEventListener('visibilitychange',hide);
-            });
-          }
-          const fill = (origin,user,secret) => {
-            if (used || Boolean(secret) !== Boolean(original[0]) || origin !== location.origin || location.href !== href ||
-                document.visibilityState !== 'visible') return false;
-            used = true;
-            const current = fields();
-            if (!current || !current.every((e,i)=>e===original[i])) return false;
-            const [p,u] = current;
-            if (automatic && (!p || !document.hasFocus() || !unobscured(p))) return false;
-            if ((p && p.value) || (u && u.value && u.value !== user) ||
-                (u && !user) || (!u && /current-password/i.test(p.autocomplete) === false && !p.form))
-              return false;
-            const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
-            if (u) set.call(u,user);
-            if (p) set.call(p,secret);
-            for (const el of [u,p]) if (el) {
-              el.dispatchEvent(new Event('input',{bubbles:true}));
-              el.dispatchEvent(new Event('change',{bubbles:true}));
+          const ready = () => document.hasFocus() && !document.hidden &&
+            account && accountLabel() === account &&
+            document.querySelectorAll('input[type=password]').length === 1 &&
+            [account,pwd].every(e => e?.isConnected && e.checkVisibility({
+              opacityProperty:true, visibilityProperty:true
+            }) && e.getClientRects().length && exposed(e)) && !pwd.value;
+          if (!pwd || document.querySelectorAll('input[type=password]').length !== 1) return fill;
+          const checked = (site,user,secret) => {
+            // Explicit manual password fills have an empty username.
+            if (user) {
+              if (!ready() || account.innerText.trim().toLowerCase() !== user.toLowerCase()) return false;
+              const retained = document.querySelectorAll('#identifierId');
+              if (retained.length > 1 || (retained[0]?.value &&
+                  retained[0].value.toLowerCase() !== user.toLowerCase())) return false;
             }
-            if (!p) fill.wait = follow(u,user);
-            return true;
+            // A synchronous re-render can discard the value during input.
+            // Report failure instead of silently succeeding or retrying.
+            return fill(site,'',secret) && pwd.isConnected && pwd.value === secret;
           };
-          fill.kind = !original[0] ? 'username' : original[1] ? 'both' : 'password';
-          return fill;
-        })()
-      )JS");
+          checked.kind = ready() ? 'google-password' : 'password';
+          return checked;
+        })()JS"
+#include "finch_login.inc"
+        ")"
+      );
       Send(b, "Runtime.evaluate", args);
     } else {
       auto r = result->GetDictionary("result");
@@ -238,7 +185,7 @@ class FieldCheck final : public CefDevToolsMessageObserver {
       }
       if (stage_ == 4 && r) {
         auto kind = r->GetString("value").ToString();
-        if (kind != "username" && kind != "password" && kind != "both") return Finish(false);
+        if (kind != "username" && kind != "password" && kind != "both" && kind != "google-password") return Finish(false);
         first_ = kind == "username";
         Notify(reply_ + " " + kind);
         return;
@@ -248,7 +195,7 @@ class FieldCheck final : public CefDevToolsMessageObserver {
         first_ = false;
         Notify(reply_ + " yes");
         args->SetString("objectId", object_);
-        args->SetString("functionDeclaration", "function(){return this.wait}");
+        args->SetString("functionDeclaration", "async function(){const ok=await this.wait;return this.googleNext?'google-next':ok}");
         args->SetBool("awaitPromise", true);
         args->SetBool("returnByValue", true);
         Send(b, "Runtime.callFunctionOn", args);
@@ -407,7 +354,7 @@ class Tab final : public Finch {
       }
     }
     press_until_ = 0;
-    CancelCheck();
+    if (!check_ || !check_->PendingNext(r->GetURL().ToString())) CancelCheck();
     Event("loading");
     return false;
   }
@@ -448,7 +395,7 @@ class Tab final : public Finch {
   }
   void OnAddressChange(BrowserRef, FrameRef frame, const CefString& url) override {
     if (!frame->IsMain()) return;
-    CancelCheck();
+    if (!check_ || !check_->PendingNext(url.ToString())) CancelCheck();
     if (!vault_) Event("url " + url.ToString());
   }
   void OnTitleChange(BrowserRef, const CefString& title) override {

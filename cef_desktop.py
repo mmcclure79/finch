@@ -253,6 +253,9 @@ class Fullscreen:
         self.view.send("exit")
 
 
+GOOGLE_SIGNIN = "https://accounts.google.com"
+
+
 class CefView(QWidget):
     loadStarted = pyqtSignal()
     urlChanged = pyqtSignal(QUrl)
@@ -271,6 +274,10 @@ class CefView(QWidget):
         self.pending = None
         self.token = 0
         self.field_kind = "both"
+        self.google_timer = QTimer(self, singleShot=True)
+        self.google_timer.timeout.connect(self.check_google_step)
+        self.google_deadline = 0
+        self.google_candidate = None
         self.auto_token = None
         self.continuation = None
         self.expiry = QTimer(self, singleShot=True)
@@ -289,7 +296,13 @@ class CefView(QWidget):
         bridge.event.connect(self.receive)
         bridge.failed.connect(self.dismissed)
 
+    def stop_google_step(self):
+        self.google_timer.stop()
+        self.google_deadline = 0
+        self.google_candidate = None
+
     def discard_login(self):
+        self.stop_google_step()
         self.auto_token = None
         self.continuation = None
         self.expiry.stop()
@@ -298,6 +311,46 @@ class CefView(QWidget):
         from vault_login import origin
         if self.continuation and origin(url) != self.continuation[0]:
             self.discard_login()
+
+        if self.google_deadline and not self.google_route("challenge/pwd"):
+            self.stop_google_step()
+
+    def google_route(self, step):
+        from vault_login import origin
+        url = self.url()
+        return origin(url) == GOOGLE_SIGNIN and url.path().removesuffix("/") in (
+            "/signin/" + step, "/v2/signin/" + step, "/v3/signin/" + step)
+
+    def may_follow_google(self):
+        return (self.continuation and self.continuation[0] == GOOGLE_SIGNIN and
+                self.expiry.isActive() and time.monotonic() < self.google_deadline and
+                self.browser.isActiveWindow() and self.browser.tabs.currentWidget() is self and
+                not self.browser.vault.session and not self.retiring)
+
+    def check_google_step(self):
+        if not self.may_follow_google():
+            self.stop_google_step()
+        elif self.google_route("identifier"):
+            self.google_timer.start(150)
+        elif self.google_route("challenge/pwd"):
+            # Fresh isolated-world probe. No credentials go to the probe.
+            self.probe(self.google_result)
+        else:
+            self.stop_google_step()
+
+    def google_result(self, found):
+        if not self.may_follow_google() or not self.google_route("challenge/pwd"):
+            self.stop_google_step()
+        elif self.google_password and self.google_candidate == self.url():
+            site, (user, secret) = self.continuation
+            self.discard_login()
+            if user:
+                self.fill(site, user, secret)
+        else:
+            # Require a second fresh probe at the same URL after the
+            # transition. No secret is sent while waiting for the form.
+            self.google_candidate = self.url() if self.google_password else None
+            self.google_timer.start(750 if self.google_password else 250)
 
     def send(self, command):
         if self.opened:
@@ -342,6 +395,9 @@ class CefView(QWidget):
         self.send("reload")
 
     def probe(self, callback):
+        if callback != self.google_result:
+            self.stop_google_step()
+        self.google_password = False
         self.token += 1
         self.callback = callback
         self.timeout.start(5000)
@@ -396,6 +452,9 @@ class CefView(QWidget):
                           "overlayblocked": "Invisible overlay", "linkblocked": "Unexpected external popup"}[name])
         elif name == "loading":
             self.auto_token = None
+            if self.google_deadline:
+                self.google_candidate = None
+                self.google_timer.start(200)
             self.loadStarted.emit()
             self.callback = None
         elif name == "url":
@@ -408,6 +467,12 @@ class CefView(QWidget):
         elif name == "filled":
             token, _, result = value.partition(" ")
             if token == str(self.token) and hasattr(self, "fill_timer"):
+                if result == "google-next":
+                    if self.continuation and self.continuation[0] == GOOGLE_SIGNIN:
+                        self.auto_token = None
+                        self.google_deadline = time.monotonic() + 10
+                        self.google_timer.start(150)
+                    return
                 if result == "continue":
                     from vault_login import origin
                     if (self.auto_token == self.token and self.continuation and
@@ -424,6 +489,9 @@ class CefView(QWidget):
         elif name == "field":
             token, _, result = value.partition(" ")
             if token == str(self.token):
+                self.google_password = result == "google-password"
+                if self.google_password:
+                    result = "password"
                 self.field_kind = result
                 self.finish(result in ("both", "username", "password"))
         elif name == "full":

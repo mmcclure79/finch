@@ -24,7 +24,7 @@ def test_picker(browser, root):
     password = "test-only phrase"
     Store(path, password, True).save([
         [SITE + "/path?tag=private", "dummy-one", "dummy1"],
-        ["login.finch.invalid", "dummy-two", 'p@ss"word test'],
+        ["login.finch.invalid", "dummy-two@example.invalid", 'p@ss"word test'],
         [SITE + ".other.invalid", "suffix", "dummy"],
         [SITE + ":444", "port", "dummy"],
         ["http://login.finch.invalid", "plaintext", "dummy"],
@@ -47,7 +47,7 @@ def test_picker(browser, root):
             dialog.action.click()
         assert not dialog.matches and not browser.vault.session
         payload = view.bridge.fills[view.ticket][1]
-        assert 'dummy-two' in payload and 'private' not in payload and password not in payload
+        assert 'dummy-two@example.invalid' in payload and 'private' not in payload and password not in payload
         view.cancel_fill()
         assert not view.bridge.fills
         for reason in ("expiry", "origin", "switch"):
@@ -85,7 +85,9 @@ def test_host(browser):
     view.loaded.connect(loads.append)
     view.titleChanged.connect(titles.append)
     browser.bridge.event.connect(lambda i,n,v: results.append(v) if n == "filled" else None)
-    for path in ("/bad", "/more", "/named", "/override", "/changed", "/ok", "/first", "/second", "/amazon", "/script", "/auto"):
+    steps = tuple("/v3/signin/identifier?" + mode for mode in
+                  ("script", "otp", "other", "spa", "reload", "switcher", "ambiguous", "mismatch", "hidden"))
+    for path in ("/bad", "/more", "/named", "/override", "/changed", "/ok", "/first", "/second", "/amazon", "/script", "/auto", *steps):
         titles.clear()
         loads.clear()
         view.setUrl(QUrl(SITE + path))
@@ -99,7 +101,7 @@ def test_host(browser):
                 continue
         dlg = browser.vault.session
         if path == "/second":
-            assert dlg.master.isHidden() and dlg.matches == [("dummy-two", 'p@ss"word test')]
+            assert dlg.master.isHidden() and dlg.matches == [("dummy-two@example.invalid", 'p@ss"word test')]
             assert view.continuation is None
         else:
             dlg.master.setText("test-only phrase")
@@ -119,6 +121,35 @@ def test_host(browser):
         else:
             wait("selected login filled", lambda: "filled" in titles)
             assert results[-1].endswith(" yes") and "unsafe" not in titles
+            if path in steps:
+                mode = path.split("?")[-1]
+                with patch.object(QMessageBox, "information"):
+                    if mode != "script":
+                        browser.activateWindow()
+                        view.setFocus()
+                        QTest.qWait(250)
+                        click_tile(view)
+                    wait("password page " + mode, lambda: "next" in titles)
+                    if mode in ("spa", "reload", "switcher"):
+                        wait("verified account filled " + mode, lambda: "automatic" in titles, 6)
+                        assert not view.continuation and titles.count("automatic") == 1
+                    else:
+                        QTest.qWait(1000)
+                        assert "automatic" not in titles and "wrong" not in titles
+                        if mode not in ("ambiguous", "hidden", "mismatch"):
+                            assert not view.google_deadline
+                    assert "unsafe" not in titles
+                    if mode == "hidden":
+                        # When the account cannot be verified, only an explicit
+                        # manual Login may fill the password.
+                        browser.vault.request()
+                        wait("manual Google picker", lambda: browser.vault.session)
+                        manual = browser.vault.session
+                        assert manual.master.isHidden() and view.field_kind == "password"
+                        manual.action.click()
+                        wait("manual Google password", lambda: "automatic" in titles)
+                        assert titles.count("automatic") == 1
+                view.discard_login()
             if path == "/script":
                 wait("script transition", lambda: "next" in titles)
                 QTest.qWait(800)
@@ -148,7 +179,8 @@ if __name__ == "__main__":
         try:
             test_picker(w, root)
             if "--fixture" in sys.argv:
-                test_host(w)
+                with patch.object(desktop, "GOOGLE_SIGNIN", SITE):
+                    test_host(w)
         finally:
             w.close()
             wait("clean shutdown", lambda: not desktop.Bridge.running)

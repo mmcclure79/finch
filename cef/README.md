@@ -86,8 +86,12 @@ forms. An isolated world rechecks the original fields and origin at fill time.
 Login fills only. The site can read the values and react to input events.
 For username-first flows, Login also authorizes one password fill after a
 trusted Continue click on the same form. The password must appear within
-10 seconds in the same visible document and dialog. New pages, unfamiliar
-buttons or unclear transitions require Passwords and Login again. The
+10 seconds in the same visible document and dialog. On accounts.google.com
+only, a trusted Next click on the identifier page can also authorize a fresh
+check of the password challenge in the same tab within 10 seconds. The
+visible account must match the selected username (ignoring case). Finch
+never submits the password. Other new pages, unfamiliar buttons or unclear
+transitions require Passwords and Login again. The
 selection lasts up to 60 seconds in the same tab and HTTPS origin. Switching
 tabs or origins discards it. Regional storefronts need separate entries. The unlocked dialog closes after 30 seconds. Embedded forms,
 ambiguous fields and forms with cross-origin actions are unsupported.
@@ -95,6 +99,8 @@ This unsigned development build has not been audited. Use test accounts only.
 
 The Windows build expects the sibling Vault/Source and Vault/Build/build.py
 under the common Finch workspace. Browser and manager share the storage module.
+CMake reads Vault/Extension/chromium/login.js and verifies its hash against
+cef-inputs.json. Set FINCH_VAULT_ROOT to override the Vault directory for CMake.
 Run python test_cef_desktop.py for synthetic Vault and browser checks.
 Add --online for a public form probe without credentials. Build the separate
 test host with python build_vault_fixture.py and run

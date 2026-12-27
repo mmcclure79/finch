@@ -1,0 +1,43 @@
+{
+  "compiler": {
+    "c1xx.dll": "a9348b973d399e7e042a79be7e22dc054e008381a2ef3d9f394300e41aa47470",
+    "c2.dll": "e2fdfd6505cd6e9b670922733a914fbf22cae5d226943290548f24eaf699267a",
+    "cl.exe": "e87e78b3ef6580b75aebda843f8a22e874612d9f766344046551399f898eb226",
+    "link.exe": "49a5df25c3182a22684375b1d62a025016deffccea247894fe5ca2c85610c6a6"
+  },
+  "epoch": 1735689600,
+  "filters": {
+    "allow.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "domains.txt": "32310b61f596f8826a11480358fdc2c82fda9c63e83ad5e043cfd9122cf921c4",
+    "easylist.txt": "3ac8e15dd9170967413f95d7b0ad6bceba153f2a4947232221e688e9df20723d",
+    "easyprivacy.txt": "1e0e3b334f4f4ecb74203faa91734cc19d3f2cf64a32027ca55b647f47ea8ac5",
+    "filters.txt": "3b9d9a76433753277dde902243b034efe950f99d802d52d70ca081d5e089ed9e"
+  },
+  "msvc": "14.44.35207",
+  "nsis": {
+    "Bin/makensis.exe": "65343c225ec88393cc4453b0963caf63f763f42f48cb55736d51893ff2e29d4a",
+    "Include/FileFunc.nsh": "c144d49f6a5f657aee8366abcdc5798c587a43b9273820797aece1ebc50cefcd",
+    "Stubs/zlib-x86-unicode": "577beebf93003432c0104641d8a7e49ca8366253eece062dd5bec8ad2ad87a09",
+    "makensis.exe": "4ec390d0f96f9728507fbc2f4e91311dd90bfc6c8ddfe2159357b3651ae151c0",
+    "nsisconf.nsh": "52ac64dc88816b74e8285c0b275c951df45ba6e57d35a1d5f59ad124d0eeda22"
+  },
+  "python": "3.12.10",
+  "sdk": {
+    "cef": "158.0.7+g8900448",
+    "chromium": "158.0.8127.108",
+    "tree": "192dd2aa8f0ba4323c7108d06751534a0de5b7019f054514df8fe28b495f3140"
+  },
+  "vault": {
+    "Build/build.py": "e2f1faaad486854f738c431e842d15059eb31667772a1182cb4aae6c90aac3a6",
+    "Extension/chromium/login.js": "dc2873cf06168761ff12deb076e2bab12e98b452380532f7d28f1ce2da420846",
+    "Source/Finch.ico": "e07b6a88cb335ec9faa630ea8203834102ba78ca57f69346890b02a3f6cbff26",
+    "Source/Finch.png": "faae1dc6e1a815575cbfda26b158ed7116c0d3c2247a409af16b59601aea7249",
+    "Source/browser_import.py": "0c9c5afe9bc2492aca659e476ba31e59eebd37281fe1df8a68286ab7084ab730",
+    "Source/main.py": "71ac54ea5e112e68536fc95d50dfecdd529aad7504d18510a84c38b507d980e1",
+    "Source/password_generator.py": "7e8c083735b39740d828fa83b76d961b947f076d9177c787e63f96f7d47e382a",
+    "Source/storage.py": "de872a13207154781f3b49f059ba52215053b1d20466ced8792970002c574b57",
+    "Source/theme.qss": "1066b094b6ab6bd00bce0dda4d64519ff799e9b56ed89ce3ff4c33bedb68a9bf"
+  },
+  "wheels": "949ea370eee4c3357dfe243d795890c3b7837d3662f4f60c80f2e2f19550f5e4",
+  "windows_sdk": "10.0.28000.0"
+}
